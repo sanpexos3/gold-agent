@@ -1,0 +1,43 @@
+name: chiusura-oro
+
+# Nessun orario qui dentro: lo avvia un cron esterno (FreeCron, cron-job.org...) dopo la chiusura
+# della borsa, chiamando l'API di GitHub. Si puo' lanciare anche a mano: Actions > chiusura-oro > Run workflow.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chiusura-oro
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests
+      - name: Dati LBMA ed ETC
+        continue-on-error: true      # se Yahoo non risponde, il report segnala i dati vecchi
+        run: python fetch_prices.py
+      - name: Agente (rivenditori)
+        continue-on-error: true
+        run: python gold_agent.py --pages --force
+      - name: Report Markdown
+        run: python report_md.py
+      - name: Salva
+        run: |
+          git config user.name "gold-agent"
+          git config user.email "gold-agent@users.noreply.github.com"
+          git add ORO.md storico data docs/data
+          if ! git diff --staged --quiet; then
+            git commit -m "oro $(date -u +%F)"
+            git pull --rebase --autostash
+            git push
+          fi
