@@ -85,13 +85,30 @@ shipping_flat = 0              # da verificare: la spedizione gratuita sopra i 6
 shipping_known = false
 
 [[dealers]]
-enabled = false
 name = "Orovilla"
-product = "10 g"
-url = "INCOLLA_QUI_L_URL_DEL_PRODOTTO"
+product = "10 g LBMA (Chimet)"
+url = "https://www.orovilla.com/lingotti-oro-lbma.htm"    # un'unica pagina elenco: 10 g e 20 g
 grams = 10
-shipping_flat = 22             # da verificare al checkout (si parla di 15-30 €)
+shipping_known = false         # spedizione non verificata: scrivi il costo del checkout in shipping_flat
+shipping_flat = 0
+price_regex = 'Oro Puro 10 gr - [^€]*?([\d.]+,\d{2})\s*€'
+
+[[dealers]]
+name = "Orovilla"
+product = "20 g LBMA (Chimet)"
+url = "https://www.orovilla.com/lingotti-oro-lbma.htm"
+grams = 20
 shipping_known = false
+shipping_flat = 0
+price_regex = 'Oro Puro 20 gr - [^€]*?([\d.]+,\d{2})\s*€'
+
+[[dealers]]
+name = "Italpreziosi"
+product = "20 g"
+url = "https://shop.italpreziosi.it/en/investment/bars/gold/20g-gold-bars/"   # indirizzo da verificare
+grams = 20
+shipping_known = false
+shipping_flat = 0
 
 # --- Preventivo di un negozio fisico (es. a Modena): niente URL, solo i numeri ---
 # Togli "enabled = false" e aggiorna prezzo e riacquisto dopo aver chiesto il preventivo.

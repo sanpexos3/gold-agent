@@ -31,6 +31,7 @@ OZ = 31.1034768  # grammi per oncia troy
 UA = "Mozilla/5.0 (compatible; gold-agent/1.0; uso personale)"
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
+QUOTE_FIELDS = ["ts_utc", "dealer", "product", "grams", "price", "shipping", "spot_eur_g", "available"]
 HIST_FIELDS = ["ts_utc", "spot_eur_g", "ma20", "ma50", "ma200", "high252",
                "best_dealer", "best_total_eur", "best_over_pct", "verdict"]
 
@@ -322,6 +323,48 @@ def append_history(row: dict):
         w.writerow({k: row.get(k, "") for k in HIST_FIELDS})
 
 
+def read_quotes():
+    p = DATA / "quotes.csv"
+    if not p.exists():
+        return []
+    with p.open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def append_quotes(rows):
+    DATA.mkdir(exist_ok=True)
+    p = DATA / "quotes.csv"
+    new = not p.exists()
+    with p.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=QUOTE_FIELDS)
+        if new:
+            w.writeheader()
+        w.writerows(rows)
+
+
+def bars_from_rows(rows, per_series=1500):
+    """Una serie per rivenditore e taglio: a ogni lettura il prezzo piu' basso tra i prodotti disponibili."""
+    best = {}
+    for r in rows:
+        if r.get("available") == "0" or not r.get("price"):
+            continue
+        key = (r["dealer"], float(r["grams"]), r["ts_utc"])
+        price = float(r["price"])
+        if key not in best or price < best[key][0]:
+            best[key] = (price, r["product"], float(r["spot_eur_g"]) if r.get("spot_eur_g") else None)
+    series = {}
+    for (dealer, grams, ts), (price, product, spot) in sorted(best.items(), key=lambda kv: kv[0][2]):
+        t = int(datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
+        s = series.setdefault((dealer, grams), {"id": f"{dealer.lower().replace(' ', '-')}-{grams:g}", "dealer": dealer,
+                                                "grams": grams, "product": product, "points": []})
+        s["product"] = product
+        s["points"].append([t, round(price, 2), round(spot, 3) if spot else None])
+    out = list(series.values())
+    for s in out:
+        s["points"] = s["points"][-per_series:]
+    return out
+
+
 def read_state() -> dict:
     p = DATA / "state.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -369,7 +412,8 @@ def r2(x, n=2):
     return None if x is None else round(x, n)
 
 
-def page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, ranked, skipped, errors, cfg, hist_rows):
+def page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, ranked, skipped, errors, cfg, hist_rows,
+                bars=()):
     """Il dizionario che docs/agente.html legge da data/agent.json."""
     g, sig = str(int(grams)), cfg["signal"]
 
@@ -391,6 +435,7 @@ def page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, rank
                        "max_above_ma20_pct": sig.get("max_above_ma20_pct")},
         "quotes": [qd(q, p) for q, p in ranked] + [qd(q, None) for q in skipped],
         "errors": [{"dealer": q.dealer, "product": q.product, "error": q.error} for q in errors],
+        "bars": list(bars),
         "history": hist,
     }
 
@@ -420,10 +465,10 @@ def main(argv=None) -> int:
             return 0
 
     spot, spot_src = ref_spot()
-    quotes = [fetch_quote(d) for d in cfg.get("dealers", [])
-              if d.get("enabled", True) and float(d["grams"]) == grams]
+    all_quotes = [fetch_quote(d) for d in cfg.get("dealers", []) if d.get("enabled", True)]  # tutti i tagli: servono al grafico
+    quotes = [q for q in all_quotes if q.grams == grams]                                   # classifica e verdetto: taglio scelto
     if spot is None:  # ripiego: oro "implicito" nei premi dichiarati dai siti
-        imp = [(q.price - q.premium_eur) / q.grams for q in quotes if q.price and q.premium_eur]
+        imp = [(q.price - q.premium_eur) / q.grams for q in all_quotes if q.price and q.premium_eur]
         if imp:
             spot, spot_src = statistics.median(imp), "implicito dai premi dei rivenditori"
 
@@ -431,7 +476,7 @@ def main(argv=None) -> int:
     skipped = [q for q in quotes if q.price is not None and not q.available]
     ranked = sorted(((q, over_spot_pct(q.total, q.grams, spot) if spot else None) for q in valid),
                     key=lambda t: t[0].total)
-    errors = [q for q in quotes if q.error]
+    errors = [q for q in all_quotes if q.error]
     best_pct = ranked[0][1] if ranked else None
 
     series, hist_src = history()
@@ -470,11 +515,15 @@ def main(argv=None) -> int:
             send(f"[{', '.join(why)}]\n{msg}")
     if not args.no_write:
         append_history(row)
+        append_quotes([{"ts_utc": row["ts_utc"], "dealer": q.dealer, "product": q.product, "grams": f"{q.grams:g}",
+                        "price": f"{q.price:.2f}", "shipping": f"{q.shipping:.2f}",
+                        "spot_eur_g": f"{spot:.3f}" if spot else "", "available": "1" if q.available else "0"}
+                       for q in all_quotes if q.price is not None])
         state["last_verdict"] = verdict
         write_state(state)
         if args.pages:
             rep = page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, ranked, skipped,
-                              errors, cfg, hist + [row])
+                              errors, cfg, hist + [row], bars_from_rows(read_quotes()))
             page_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = page_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(rep, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

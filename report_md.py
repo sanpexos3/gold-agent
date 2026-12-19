@@ -86,6 +86,47 @@ def table(head, rows, align=None):
     return "\n".join(lines)
 
 
+def bars_section(agent):
+    """Lingotti da 10 g e 20 g: prezzi dei rivenditori registrati dall'agente, con premio sull'oro e confronto."""
+    bars, sp = (agent or {}).get("bars") or [], ((agent or {}).get("spot") or {}).get("eur_g")
+    out = []
+    for g in (10, 20):
+        ss = [b for b in bars if b["grams"] == g and b["points"]]
+        if not ss:
+            continue
+        if not out:
+            out += ["", "## Lingotti 10 g e 20 g: Orovilla contro Italpreziosi", "",
+                    "Prezzi di listino (spedizione esclusa) registrati dall'agente. I prezzi passati dei rivenditori non sono "
+                    "recuperabili: lo storico parte dal primo giorno di registrazione."]
+        out += ["", f"### Lingotto da {g} g", ""]
+        rows = []
+        for b in sorted(ss, key=lambda b: b["points"][-1][1]):
+            t, price, spot = b["points"][-1]
+            ref = spot or sp
+            rows.append([f"{b['dealer']} · {b['product']}", eur(price), num(price / g, 2) + " €/g",
+                         pct((price / (ref * g) - 1) * 100) if ref else "–", day(t)])
+        out.append(table(["Rivenditore", "Prezzo", "€/g", "Sull'oro", "Letto il"], rows, ["---", "---:", "---:", "---:", "---:"]))
+        last = {b["dealer"]: b["points"][-1][1] for b in ss}
+        if "Orovilla" in last and "Italpreziosi" in last:
+            d = last["Orovilla"] - last["Italpreziosi"]
+            out += ["", f"Orovilla contro Italpreziosi: {eur(last['Orovilla'])} contro {eur(last['Italpreziosi'])}, "
+                        f"differenza {'+' if d > 0 else ''}{eur(d)} ({pct((last['Orovilla'] / last['Italpreziosi'] - 1) * 100)})."]
+        days = {}
+        for b in ss:
+            for t, price, spot in b["points"]:
+                days.setdefault(iso_day(t), {})[b["dealer"]] = (price, spot)
+        keys = sorted(days)[-7:]
+        if len(keys) > 1:
+            names = sorted({b["dealer"] for b in ss})
+            rows = []
+            for k in reversed(keys):
+                spots = [v[1] for v in days[k].values() if v[1]]
+                rows.append([k] + [eur(days[k][n][0]) if n in days[k] else "–" for n in names] + [eur(spots[0] * g) if spots else "–"])
+            out += ["", "Ultimi giorni registrati (Oro = valore dell'oro contenuto, a prezzo spot):", "",
+                    table(["Data"] + names + ["Oro"], rows)]
+    return out
+
+
 def render(prices, agent, now):
     out = [f"# Oro · aggiornato il {now.astimezone().strftime('%d/%m/%Y alle %H:%M')}",
            "", "> Non è una previsione né un consiglio finanziario. Controlla sempre prezzo, spedizione e riacquisto sul sito."]
@@ -116,6 +157,7 @@ def render(prices, agent, now):
             out.append("Nessun prezzo letto.")
         if agent["errors"]:
             out += ["", "Non letti: " + ", ".join(f"{e['dealer']} {e['product']}" for e in agent["errors"]) + "."]
+        out += bars_section(agent)
 
     if prices and prices.get("series"):
         series = prices["series"]
