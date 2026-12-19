@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Oro: lingotto LBMA contro ETC</title>
+<style>
+:root{--bg:#f6f4ee;--card:#fff;--ink:#1d1b16;--mute:#6b665a;--line:#e4dfd2;--acc:#a8791a;--up:#1f7a45;--down:#a32d2d}
+@media (prefers-color-scheme:dark){:root{--bg:#15130f;--card:#1f1c16;--ink:#f1ede2;--mute:#a59f90;--line:#38332a;--acc:#e0b04a;--up:#6fd49a;--down:#f08a8a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:760px;margin:0 auto;padding:16px 14px 40px;display:grid;gap:12px}
+h1{font-size:1.25rem;margin:0}.sub,.foot,#note{color:var(--mute);font-size:.8rem;margin:2px 0}a{color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.btns,.chips{display:flex;flex-wrap:wrap;gap:8px}
+button,label.chip{font:inherit;font-size:.9rem;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 13px;cursor:pointer}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+label.chip{display:inline-flex;align-items:center;gap:6px}label.chip input{margin:0}.dot{width:10px;height:10px;border-radius:50%}
+#chart{height:340px;width:100%}#legend{font-size:.82rem;min-height:2.6em;display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:6px}
+table{width:100%;border-collapse:collapse;font-size:.85rem}th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+th{color:var(--mute);font-weight:500}.up{color:var(--up)}.down{color:var(--down)}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Oro: lingotto LBMA contro ETC</h1><p class="sub" id="stamp">Carico i dati…</p><p class="sub"><b>Grafico</b> · <a href="agente.html">Agente: quando e dove comprare</a></p></header>
+<div class="btns" id="ranges" role="group" aria-label="Periodo"></div>
+<div class="chips" id="chips"></div>
+<section class="card"><div id="legend"></div><div id="chart"></div><p id="note"></p></section>
+<section class="card" style="overflow-x:auto"><table id="tbl"></table></section>
+<p class="foot">Variazione percentuale dall’inizio del periodo scelto, nell’intervallo comune a tutte le serie selezionate. Lingotto LBMA = fixing PM in euro; nel grafico a 1 giorno l’LBMA non ha dati intraday, quindi si usa l’oro spot. Gli ETC si scostano dall’oro per costi (TER) e orari di borsa. Dati ritardati, a scopo informativo: non è un consiglio finanziario.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+// <core>
+const RANGES={'1G':{k:'d1'},'1M':{k:'y10',days:31},'3M':{k:'y10',days:92},'1A':{k:'y10',days:365},'5A':{k:'y10',days:1826},'10A':{k:'y10'}};
+function sliceSeries(s,rk){const c=RANGES[rk];let a=s[c.k]||[];if(c.days&&a.length){const lim=a[a.length-1][0]-c.days*86400;a=a.filter(p=>p[0]>=lim)}return a}
+function prepare(list,rk){
+  const arrs=list.map(s=>({s,a:sliceSeries(s,rk)})).filter(x=>x.a.length>1);
+  if(!arrs.length)return{items:[],start:null,end:null};
+  const start=Math.max(...arrs.map(x=>x.a[0][0])),end=Math.min(...arrs.map(x=>x.a[x.a.length-1][0])),items=[];
+  for(const x of arrs){
+    const a=x.a.filter(p=>p[0]>=start&&p[0]<=end);if(a.length<2)continue;
+    const base=a[0][1];
+    items.push({s:x.s,raw:a,pct:a.map(p=>[p[0],(p[1]/base-1)*100]),chg:(a[a.length-1][1]/base-1)*100});
+  }
+  return{items,start,end};
+}
+// </core>
+const COL=['#d4a017','#2f7fd1','#c2410c','#15803d','#9333ea','#0e7490'];
+const $=id=>document.getElementById(id);
+const pc=(x,s)=>(s&&x>0?'+':'')+x.toFixed(2).replace('.',',')+'%';
+const money=(v,u)=>v.toLocaleString('it-IT',{maximumFractionDigits:2})+' '+(u==='EUR'?'€':u);
+let DATA=null,range='3M',off=new Set(),chart=null,lines=[],cur=null;
+const shift=(t,intraday)=>intraday?t-new Date(t*1000).getTimezoneOffset()*60:t;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function buildUI(){
+  $('ranges').replaceChildren(...Object.keys(RANGES).map(k=>{const b=document.createElement('button');b.type='button';b.textContent=k;b.dataset.r=k;b.onclick=()=>{range=k;draw()};return b}));
+  $('chips').replaceChildren(...DATA.series.map((s,i)=>{
+    const l=document.createElement('label'),c=document.createElement('input'),d=document.createElement('span'),t=document.createElement('span');
+    l.className='chip';c.type='checkbox';c.checked=!off.has(s.id);c.onchange=()=>{c.checked?off.delete(s.id):off.add(s.id);draw()};
+    d.className='dot';d.style.background=COL[i%COL.length];t.textContent=s.name;l.append(c,d,t);return l}));
+}
+function ensureChart(intraday){
+  if(!chart){
+    chart=LightweightCharts.createChart($('chart'),{autoSize:true,layout:{background:{type:'solid',color:'transparent'},textColor:css('--mute')},
+      grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},rightPriceScale:{borderVisible:false},timeScale:{borderVisible:false}});
+    chart.subscribeCrosshairMove(p=>legend(p));
+  }
+  chart.applyOptions({timeScale:{timeVisible:intraday,secondsVisible:false}});
+}
+function legend(p){
+  if(!cur)return;
+  const box=$('legend'),rows=cur.items.map((it,i)=>{
+    let v=null;
+    if(p&&p.time!==undefined&&lines[i]){const d=p.seriesData.get(lines[i]);if(d)v=d.value}
+    if(v===null)v=it.chg;
+    const sp=document.createElement('span');sp.style.color=COL[DATA.series.indexOf(it.s)%COL.length];sp.textContent=it.s.name.split(' (')[0]+' '+pc(v,1);return sp});
+  box.replaceChildren(...rows);
+}
+function draw(){
+  const intraday=range==='1G',list=DATA.series.filter(s=>!off.has(s.id)),r=prepare(list,range);cur=r;
+  document.querySelectorAll('#ranges button').forEach(b=>b.classList.toggle('on',b.dataset.r===range));
+  ensureChart(intraday);lines.forEach(l=>chart.removeSeries(l));lines=[];
+  if(!r.items.length){$('legend').textContent='';$('note').textContent='Nessun dato in comune per questo periodo: deseleziona qualche serie o scegli un altro periodo.';$('tbl').replaceChildren();return}
+  r.items.forEach(it=>{
+    const ln=chart.addLineSeries({color:COL[DATA.series.indexOf(it.s)%COL.length],lineWidth:2,priceLineVisible:false,lastValueVisible:false,
+      priceFormat:{type:'custom',formatter:v=>pc(v,1)}});
+    ln.setData(it.pct.map(p=>({time:shift(p[0],intraday),value:p[1]})));lines.push(ln)});
+  chart.timeScale().fitContent();legend(null);
+  const f=t=>new Date(t*1000).toLocaleString('it-IT',intraday?{hour:'2-digit',minute:'2-digit'}:{day:'2-digit',month:'short',year:'numeric'});
+  const notes=['Intervallo comune: '+f(r.start)+' – '+f(r.end)];
+  if(intraday)notes.push((DATA.series.find(s=>s.kind==='lbma')||{}).d1_note||'');
+  if(intraday&&DATA.fix&&DATA.fix.pm)notes.push('Ultimo fixing LBMA PM ('+DATA.fix.pm.date+'): '+money(DATA.fix.pm.v,'EUR')+'/oncia');
+  $('note').textContent=notes.filter(Boolean).join(' · ');
+  const lb=r.items.find(i=>i.s.kind==='lbma');
+  const head='<tr><th>Serie</th><th>Ultimo</th><th>Variazione</th><th>vs LBMA</th></tr>';
+  $('tbl').innerHTML=head;
+  r.items.forEach(it=>{
+    const tr=document.createElement('tr'),cell=(t,c)=>{const td=document.createElement('td');td.textContent=t;if(c)td.className=c;tr.append(td)};
+    cell(it.s.name.split(' (')[0]);cell(money(it.raw[it.raw.length-1][1],it.s.unit));cell(pc(it.chg,1),it.chg>=0?'up':'down');
+    cell(lb&&it!==lb?pc(it.chg-lb.chg,1)+' pt':'–');$('tbl').append(tr)});
+}
+fetch('data/prices.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{
+  DATA=d;$('stamp').textContent='Aggiornato il '+new Date(d.generated).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})+(d.errors.length?' · Non letti: '+d.errors.length+' (vedi log dell’Action)':'');
+  buildUI();draw();
+}).catch(e=>{$('stamp').textContent='Dati non disponibili: esegui prima il workflow «grafico-oro» ('+e.message+').'});
+</script>
+</body>
+</html>

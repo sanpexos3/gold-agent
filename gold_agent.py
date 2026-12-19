@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""
+gold_agent.py - confronta i lingotti d'oro online e segnala quando conviene comprare.
+
+NON prevede il prezzo dell'oro. Applica regole trasparenti (config.toml) a due cose:
+  1) il costo reale di ogni rivenditore (prezzo + spedizione rispetto all'oro contenuto);
+  2) se l'oro e' "caro" o "scontato" rispetto alla sua storia recente (medie mobili, massimo a 52 settimane).
+
+Uso:  python gold_agent.py            # stampa il report
+      python gold_agent.py --pages    # aggiorna anche docs/data/agent.json, letto da docs/agente.html
+      python gold_agent.py --notify   # facoltativo: invia anche un messaggio Telegram quando c'e' un segnale
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import statistics
+import sys
+import tomllib
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from html import unescape
+from pathlib import Path
+
+import requests
+
+OZ = 31.1034768  # grammi per oncia troy
+UA = "Mozilla/5.0 (compatible; gold-agent/1.0; uso personale)"
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+HIST_FIELDS = ["ts_utc", "spot_eur_g", "ma20", "ma50", "ma200", "high252",
+               "best_dealer", "best_total_eur", "best_over_pct", "verdict"]
+
+
+# ------------------------------------------------------------------ utilita'
+
+def http_get(url: str, timeout: int = 25) -> requests.Response:
+    r = requests.get(url, timeout=timeout,
+                     headers={"User-Agent": UA, "Accept-Language": "it-IT,it;q=0.9,en;q=0.5"})
+    r.raise_for_status()
+    return r
+
+
+def parse_eur(s: str) -> float:
+    """'1.244,45' -> 1244.45 ; '1244.45' -> 1244.45"""
+    s = s.strip().replace("\xa0", "").replace(" ", "")
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    return float(s)
+
+
+def eur(x: float) -> str:
+    return f"{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " €"
+
+
+def num(x: float, nd: int = 1, sign: bool = False) -> str:
+    """Numero con la virgola decimale: 5.26 -> '5,3' ; con sign=True '+5,3'."""
+    return (f"{x:+.{nd}f}" if sign else f"{x:.{nd}f}").replace(".", ",")
+
+
+def html_text(html: str) -> str:
+    html = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", html)
+    text = unescape(re.sub(r"(?s)<[^>]+>", " ", html))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _ld_offers(node):
+    """Scorre il JSON-LD e restituisce (prezzo, disponibilita') di ogni offerta."""
+    if isinstance(node, list):
+        for x in node:
+            yield from _ld_offers(x)
+    elif isinstance(node, dict):
+        offers = node.get("offers")
+        for o in (offers if isinstance(offers, list) else [offers]):
+            if isinstance(o, dict):
+                for k in ("price", "lowPrice"):
+                    if o.get(k) not in (None, ""):
+                        yield str(o[k]), str(o.get("availability", ""))
+        for v in node.values():
+            if isinstance(v, (list, dict)):
+                yield from _ld_offers(v)
+
+
+def generic_price(html: str):
+    """Cerca il prezzo in JSON-LD, meta tag o microdata. Ritorna (prezzo|None, disponibile)."""
+    for m in re.finditer(r'(?is)<script[^>]+application/ld\+json[^>]*>(.*?)</script>', html):
+        try:
+            data = json.loads(m.group(1))
+        except ValueError:
+            continue
+        for price, avail in _ld_offers(data):
+            try:
+                return parse_eur(price), "outofstock" not in avail.lower()
+            except ValueError:
+                continue
+    for m in re.finditer(r"(?is)<meta\s+([^>]+?)/?>", html):
+        attrs = {k.lower(): v for k, v in re.findall(r'([\w:-]+)\s*=\s*["\']([^"\']*)["\']', m.group(1))}
+        key = (attrs.get("property") or attrs.get("name") or attrs.get("itemprop") or "").lower()
+        if key in ("product:price:amount", "og:price:amount", "price") and attrs.get("content"):
+            try:
+                return parse_eur(attrs["content"]), True
+            except ValueError:
+                pass
+    m = re.search(r'(?is)itemprop=["\']price["\'][^>]*content=["\']([\d.,]+)["\']', html)
+    if m:
+        return parse_eur(m.group(1)), True
+    return None, True
+
+
+# ------------------------------------------------------------------ rivenditori
+
+@dataclass
+class Quote:
+    dealer: str
+    product: str
+    grams: float
+    price: float | None = None
+    shipping: float = 0.0
+    shipping_known: bool = True
+    premium_eur: float | None = None   # premio dichiarato dal sito (se c'e')
+    buyback: float | None = None
+    available: bool = True
+    error: str = ""
+
+    @property
+    def total(self) -> float | None:
+        return None if self.price is None else self.price + self.shipping
+
+
+def fetch_quote(d: dict) -> Quote:
+    q = Quote(d["name"], d.get("product", ""), float(d["grams"]),
+              shipping_known=bool(d.get("shipping_known", True)))
+    try:
+        if "price" in d:  # preventivo manuale (es. negozio sotto casa)
+            q.price = float(d["price"])
+            q.buyback = float(d["buyback"]) if d.get("buyback") else None
+        else:
+            html = http_get(d["url"]).text
+            text = html_text(html)
+            if d.get("price_regex"):
+                m = re.search(d["price_regex"], text)
+                q.price = parse_eur(m.group(1)) if m else None
+            else:
+                q.price, q.available = generic_price(html)
+            if q.price is None:
+                raise ValueError("prezzo non trovato (la pagina e' cambiata?)")
+            if d.get("premium_regex") and (m := re.search(d["premium_regex"], text)):
+                q.premium_eur = parse_eur(m.group(1))
+            bb = d.get("buyback_regex", r"Riacquisto\D{0,60}?([\d.]+,\d{2})\s*€")
+            if bb and (m := re.search(bb, text)):
+                q.buyback = parse_eur(m.group(1))
+            if d.get("in_stock_regex") and not re.search(d["in_stock_regex"], text):
+                q.available = False
+        free_above = d.get("shipping_free_above")
+        flat = float(d.get("shipping_flat", 0))
+        q.shipping = 0.0 if (free_above is not None and q.price >= float(free_above)) else flat
+    except Exception as e:  # un sito che non risponde non deve fermare l'agente
+        q.error = f"{type(e).__name__}: {e}"[:160]
+    return q
+
+
+def over_spot_pct(total: float, grams: float, spot_g: float) -> float:
+    metal = spot_g * grams
+    return (total - metal) / metal * 100
+
+
+# ------------------------------------------------------------------ mercato
+
+def ref_spot():
+    """Prezzo di riferimento dell'oro in EUR/g. Ritorna (valore, fonte) oppure (None, '')."""
+    try:
+        usd_oz = float(http_get("https://api.gold-api.com/price/XAU").json()["price"])
+        for url in ("https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR",
+                    "https://api.frankfurter.app/latest?from=USD&to=EUR"):
+            try:
+                fx = float(http_get(url).json()["rates"]["EUR"])
+                return usd_oz * fx / OZ, "gold-api.com + cambio BCE"
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return None, ""
+
+
+def history():
+    """Serie giornaliera [(data, EUR/g)]. Fonte: fixing LBMA PM in EUR; ripiego: Stooq."""
+    try:
+        rows = http_get("https://prices.lbma.org.uk/json/gold_pm.json", timeout=40).json()
+        out = [(r["d"], r["v"][2] / OZ) for r in rows if len(r.get("v") or []) > 2 and r["v"][2]]
+        if len(out) > 250:
+            return out[-400:], "fixing LBMA PM (EUR)"
+    except Exception:
+        pass
+    try:
+        def closes(sym):
+            txt = http_get(f"https://stooq.com/q/d/l/?s={sym}&i=d").text
+            return {r["Date"]: float(r["Close"]) for r in csv.DictReader(txt.splitlines())
+                    if r.get("Close") not in (None, "", "N/D")}
+        xau, fx = closes("xauusd"), closes("eurusd")
+        out = [(d, xau[d] / fx[d] / OZ) for d in sorted(xau) if d in fx]
+        if len(out) > 250:
+            return out[-400:], "Stooq XAUUSD/EURUSD"
+    except Exception:
+        pass
+    return [], ""
+
+
+def indicators(series, spot):
+    """Indicatori semplici sul prezzo in EUR/g. Ritorna None se lo storico e' troppo corto."""
+    vals = [v for _, v in series]
+    if spot:
+        vals.append(spot)
+    if len(vals) < 60:
+        return None
+    last = vals[-1]
+
+    def sma(n):
+        return statistics.fmean(vals[-n:]) if len(vals) >= n else None
+
+    win = vals[-252:]
+    high = max(win)
+    return {
+        "last": last, "ma20": sma(20), "ma50": sma(50), "ma200": sma(200),
+        "high": high, "low": min(win),
+        "vs_ma20": (last / sma(20) - 1) * 100,
+        "vs_ma50": (last / sma(50) - 1) * 100,
+        "drawdown": (1 - last / high) * 100,
+        "percentile": 100 * sum(v <= last for v in win) / len(win),
+    }
+
+
+# ------------------------------------------------------------------ decisione
+
+def decide(best_pct, grams, mk, cfg, today: date):
+    """Ritorna (verdetto, motivi). Regole trasparenti: nessuna previsione."""
+    s, g = cfg["signal"], str(int(grams))
+    limit = s["max_total_over_spot_pct"].get(g, 6.0)
+    hard = s.get("hard_max_over_spot_pct", {}).get(g)
+    if best_pct is None:
+        return "DATI INSUFFICIENTI", ["nessun prezzo valido dai rivenditori"]
+    ok, wait = [], []
+    (ok if best_pct <= limit else wait).append(
+        f"costo totale {num(best_pct, sign=True)}% sull'oro (soglia {num(limit)}%)")
+    if mk:
+        cap = s.get("max_above_ma20_pct", 1.0)
+        (ok if mk["vs_ma20"] <= cap else wait).append(
+            f"prezzo {num(mk['vs_ma20'], sign=True)}% rispetto alla media a 20 giorni (max {num(cap, sign=True)}%)")
+        need = s.get("min_discount_from_high_pct", 0.0)
+        if need > 0:
+            (ok if mk["drawdown"] >= need else wait).append(
+                f"{mk['drawdown']:.0f}% sotto il massimo a 52 settimane (servono {need:.0f}%)")
+    else:
+        ok.append("storico prezzi non disponibile: decido solo sui costi")
+    if not wait:
+        return "COMPRA", ok
+    buy_by = cfg["agent"].get("buy_by") or ""
+    if buy_by and today.isoformat() >= buy_by and hard is not None and best_pct <= hard:
+        return "COMPRA (scadenza)", ["data limite raggiunta, costo sotto il massimo accettabile"] + wait
+    return "ASPETTA", wait
+
+
+# ------------------------------------------------------------------ report
+
+def build_message(verdict, reasons, grams, spot, spot_src, mk, ranked, errors):
+    lines = [f"ORO {grams:g} g - {verdict}"]
+    if spot:
+        l = f"Oro {num(spot)} €/g"
+        if mk:
+            l += (f" | {mk['drawdown']:.0f}% sotto il max 52 sett. | {num(mk['vs_ma20'], sign=True)}% vs media 20gg"
+                  f" | percentile {mk['percentile']:.0f}")
+        lines.append(l)
+    lines.append("Migliori offerte (prezzo + spedizione):")
+    for i, (q, pct) in enumerate(ranked[:3], 1):
+        l = f"{i}) {q.dealer} {q.product}: {eur(q.price)} + {eur(q.shipping)} = {eur(q.total)}"
+        if pct is not None:
+            l += f" ({num(pct, sign=True)}% sull'oro)"
+        if not q.shipping_known:
+            l += " [spedizione da verificare]"
+        if q.buyback:
+            l += f" | riacquisto {eur(q.buyback)} ({num((q.total - q.buyback) / q.total * 100)}% di perdita immediata)"
+        lines.append(l)
+    if not ranked:
+        lines.append("nessun prezzo valido")
+    lines.append("Perché: " + "; ".join(reasons))
+    if errors:
+        lines.append("Non letti: " + ", ".join(f"{q.dealer} {q.product}" for q in errors))
+    lines.append("Non è una previsione né un consiglio finanziario.")
+    return "\n".join(lines)
+
+
+def send(text: str) -> bool:
+    """Facoltativo: messaggio Telegram se sono impostati TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID."""
+    tok, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    if not (tok and chat):
+        return False
+    requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
+                  data={"chat_id": chat, "text": text}, timeout=20).raise_for_status()
+    return True
+
+
+# ------------------------------------------------------------------ stato e storico
+
+def read_history():
+    p = DATA / "history.csv"
+    if not p.exists():
+        return []
+    with p.open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def append_history(row: dict):
+    DATA.mkdir(exist_ok=True)
+    p = DATA / "history.csv"
+    new = not p.exists()
+    with p.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=HIST_FIELDS)
+        if new:
+            w.writeheader()
+        w.writerow({k: row.get(k, "") for k in HIST_FIELDS})
+
+
+def read_state() -> dict:
+    p = DATA / "state.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def write_state(state: dict):
+    DATA.mkdir(exist_ok=True)
+    (DATA / "state.json").write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def notify_reasons(verdict, best_pct, state, hist, cfg, now: datetime):
+    """Quando vale la pena disturbare: nuovo segnale, nuovo minimo di costo, riepilogo del lunedi'."""
+    why = []
+    if verdict.startswith("COMPRA") and not str(state.get("last_verdict", "")).startswith("COMPRA"):
+        why.append("nuovo segnale di acquisto")
+    past = [float(r["best_over_pct"]) for r in hist[-90:] if r.get("best_over_pct")]
+    if best_pct is not None and len(past) >= 10 and best_pct < min(past) - 0.3:
+        why.append("nuovo minimo del costo totale")
+    iso = now.isocalendar()
+    wk = f"{iso.year}-W{iso.week:02d}"
+    if cfg["agent"].get("weekly_digest", True) and now.weekday() == 0 and state.get("last_digest") != wk:
+        why.append("riepilogo settimanale")
+        state["last_digest"] = wk
+    return why
+
+
+# ------------------------------------------------------------------ pagina di stato
+
+def set_output(name: str, value: str):
+    path = os.getenv("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"{name}={value}\n")
+
+
+def report_age_minutes(path: Path, now: datetime):
+    try:
+        gen = json.loads(path.read_text(encoding="utf-8"))["generated"]
+        return (now - datetime.strptime(gen, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).total_seconds() / 60
+    except Exception:
+        return None
+
+
+def r2(x, n=2):
+    return None if x is None else round(x, n)
+
+
+def page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, ranked, skipped, errors, cfg, hist_rows):
+    """Il dizionario che docs/agente.html legge da data/agent.json."""
+    g, sig = str(int(grams)), cfg["signal"]
+
+    def qd(q, pct):
+        return {"dealer": q.dealer, "product": q.product, "price": r2(q.price), "shipping": r2(q.shipping),
+                "shipping_known": q.shipping_known, "total": r2(q.total), "over_pct": r2(pct),
+                "buyback": r2(q.buyback),
+                "loss_pct": r2((q.total - q.buyback) / q.total * 100) if q.buyback else None,
+                "available": q.available}
+
+    hist = [{"t": r["ts_utc"], "spot": float(r["spot_eur_g"]) if r.get("spot_eur_g") else None,
+             "pct": float(r["best_over_pct"]) if r.get("best_over_pct") else None,
+             "dealer": r.get("best_dealer", ""), "verdict": r.get("verdict", "")} for r in hist_rows[-500:]]
+    return {
+        "generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "grams": grams, "verdict": verdict, "reasons": reasons,
+        "spot": {"eur_g": r2(spot, 3), "source": spot_src},
+        "market": ({k: r2(v, 3) for k, v in mk.items()} | {"source": hist_src}) if mk else None,
+        "thresholds": {"max_total_over_spot_pct": sig["max_total_over_spot_pct"].get(g),
+                       "max_above_ma20_pct": sig.get("max_above_ma20_pct")},
+        "quotes": [qd(q, p) for q, p in ranked] + [qd(q, None) for q in skipped],
+        "errors": [{"dealer": q.dealer, "product": q.product, "error": q.error} for q in errors],
+        "history": hist,
+    }
+
+
+# ------------------------------------------------------------------ main
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default=str(ROOT / "config.toml"))
+    ap.add_argument("--pages", action="store_true", help="scrivi anche il report per la pagina agente.html")
+    ap.add_argument("--page-json", default=str(ROOT / "docs" / "data" / "agent.json"))
+    ap.add_argument("--force", action="store_true", help="con --pages: rileggi i rivenditori anche se il report e' recente")
+    ap.add_argument("--notify", action="store_true", help="facoltativo: messaggio Telegram quando serve")
+    ap.add_argument("--no-write", action="store_true", help="non aggiornare data/ ne' la pagina")
+    args = ap.parse_args(argv)
+
+    cfg = tomllib.loads(Path(args.config).read_text(encoding="utf-8"))
+    grams = float(cfg["agent"].get("target_grams", 10))
+    now = datetime.now(timezone.utc)
+    page_path = Path(args.page_json)
+
+    if args.pages and not args.force:  # gentilezza verso i siti: non rileggerli a ogni build della pagina
+        age, min_age = report_age_minutes(page_path, now), float(cfg["agent"].get("min_age_minutes", 180))
+        if age is not None and age < min_age:
+            print(f"Report di {age:.0f} minuti fa (minimo {min_age:.0f}): non rileggo i rivenditori.")
+            set_output("ran", "false")
+            return 0
+
+    spot, spot_src = ref_spot()
+    quotes = [fetch_quote(d) for d in cfg.get("dealers", [])
+              if d.get("enabled", True) and float(d["grams"]) == grams]
+    if spot is None:  # ripiego: oro "implicito" nei premi dichiarati dai siti
+        imp = [(q.price - q.premium_eur) / q.grams for q in quotes if q.price and q.premium_eur]
+        if imp:
+            spot, spot_src = statistics.median(imp), "implicito dai premi dei rivenditori"
+
+    valid = [q for q in quotes if q.price is not None and q.available]
+    skipped = [q for q in quotes if q.price is not None and not q.available]
+    ranked = sorted(((q, over_spot_pct(q.total, q.grams, spot) if spot else None) for q in valid),
+                    key=lambda t: t[0].total)
+    errors = [q for q in quotes if q.error]
+    best_pct = ranked[0][1] if ranked else None
+
+    series, hist_src = history()
+    mk = indicators(series, spot)
+    verdict, reasons = decide(best_pct, grams, mk, cfg, now.date())
+    msg = build_message(verdict, reasons, grams, spot, spot_src, mk, ranked, errors)
+    print(msg)
+    for q in errors:
+        print(f"  ! {q.dealer} {q.product}: {q.error}", file=sys.stderr)
+    print(f"\n(fonti: spot={spot_src or 'n/d'}; storico={hist_src or 'n/d'})")
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write("```\n" + msg + "\n```\n")
+
+    best = ranked[0][0] if ranked else None
+    row = {
+        "ts_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "spot_eur_g": f"{spot:.3f}" if spot else "",
+        "ma20": f"{mk['ma20']:.3f}" if mk and mk["ma20"] else "",
+        "ma50": f"{mk['ma50']:.3f}" if mk and mk["ma50"] else "",
+        "ma200": f"{mk['ma200']:.3f}" if mk and mk["ma200"] else "",
+        "high252": f"{mk['high']:.3f}" if mk else "",
+        "best_dealer": f"{best.dealer} {best.product}" if best else "",
+        "best_total_eur": f"{best.total:.2f}" if best else "",
+        "best_over_pct": f"{best_pct:.2f}" if best_pct is not None else "",
+        "verdict": verdict,
+    }
+    hist, state = read_history(), read_state()
+    if args.notify:  # Telegram facoltativo
+        why = notify_reasons(verdict, best_pct, state, hist, cfg, now)
+        today = now.date().isoformat()
+        if not ranked and state.get("last_error_day") != today:
+            send("Agente oro: nessun prezzo letto. I siti potrebbero aver cambiato pagina.\n" + msg)
+            state["last_error_day"] = today
+        elif why:
+            send(f"[{', '.join(why)}]\n{msg}")
+    if not args.no_write:
+        append_history(row)
+        state["last_verdict"] = verdict
+        write_state(state)
+        if args.pages:
+            rep = page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, ranked, skipped,
+                              errors, cfg, hist + [row])
+            page_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = page_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rep, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, page_path)
+    set_output("ran", "true")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

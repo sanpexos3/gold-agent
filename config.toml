@@ -1,0 +1,133 @@
+# Configurazione dell'agente oro. Modificala dal telefono direttamente su GitHub.
+
+[agent]
+target_grams  = 10      # taglio da confrontare: 5 o 10 (con 500-1.000 € il 10 g costa circa 1.150-1.200 €)
+buy_by        = ""      # opzionale, es. "2027-01-31": dopo questa data accetta il miglior prezzo sotto "hard_max"
+weekly_digest = true    # riepilogo il lunedi' anche senza segnali
+min_age_minutes = 180   # con --pages: non rileggere i rivenditori se il report ha meno di 3 ore
+
+[signal]
+# Costo totale massimo (prezzo + spedizione) sopra il valore dell'oro contenuto, in %
+max_total_over_spot_pct = { "5" = 12.0, "10" = 5.5 }
+# Soglia piu' larga usata solo dopo "buy_by"
+hard_max_over_spot_pct  = { "5" = 16.0, "10" = 8.0 }
+# Non comprare se l'oro e' piu' di X% sopra la media a 20 giorni (evita di inseguire i rialzi)
+max_above_ma20_pct = 1.0
+# Facoltativo: richiedi almeno X% di sconto dal massimo a 52 settimane (0 = disattivato)
+min_discount_from_high_pct = 0.0
+
+# ----------------------------------------------------------------------------
+# RIVENDITORI. Ogni blocco [[dealers]] e' una pagina prodotto.
+# Se il prezzo non viene letto, l'agente lo segnala: controlla "price_regex".
+# ----------------------------------------------------------------------------
+
+[[dealers]]
+name = "StoneX"
+product = "10 g Argor-Heraeus"
+url = "https://stonexbullion.com/it/lingotti-oro/10g/10-gr-lingotto-d-oro-argor-heraeus/"
+grams = 10
+shipping_flat = 29.90          # spedizione assicurata in Italia (dic 2026)
+shipping_free_above = 5000
+price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
+premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
+in_stock_regex = 'Disponibilità:\s*[1-9]'
+
+[[dealers]]
+name = "StoneX"
+product = "10 g Royal Mint Britannia"
+url = "https://stonexbullion.com/it/lingotti-oro/10g/10g-brtiannia-lingotto-d-oro-royal-mint/"
+grams = 10
+shipping_flat = 29.90
+shipping_free_above = 5000
+price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
+premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
+in_stock_regex = 'Disponibilità:\s*[1-9]'
+
+[[dealers]]
+name = "StoneX"
+product = "10 g Valcambi Green Gold"
+url = "https://stonexbullion.com/it/lingotti-oro/10g/10-gr-lingotto-d-oro-valcambi-green-gold/"
+grams = 10
+shipping_flat = 29.90
+shipping_free_above = 5000
+price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
+premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
+in_stock_regex = 'Disponibilità:\s*[1-9]'
+
+[[dealers]]
+name = "StoneX"
+product = "5 g Valcambi"
+url = "https://stonexbullion.com/it/lingotti-oro/5g/5-gr-lingotto-d-oro-valcambi/"
+grams = 5
+shipping_flat = 29.90
+shipping_free_above = 5000
+price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
+premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
+in_stock_regex = 'Disponibilità:\s*[1-9]'
+
+[[dealers]]
+name = "Italpreziosi"
+product = "10 g"
+url = "https://shop.italpreziosi.it/en/investment/bars/gold/lingotto-oro-10gr/"
+grams = 10
+shipping_known = false         # costo non verificato: aggiungilo al checkout e scrivilo qui sotto
+shipping_flat = 0
+
+# --- Da compilare tu (disattivati finche' non incolli l'URL del prodotto) ---
+
+[[dealers]]
+enabled = false
+name = "Intercoins"
+product = "10 g"
+url = "INCOLLA_QUI_L_URL_DEL_PRODOTTO"
+grams = 10
+shipping_flat = 0              # da verificare: la spedizione gratuita sopra i 600 € non e' confermata
+shipping_known = false
+
+[[dealers]]
+enabled = false
+name = "Orovilla"
+product = "10 g"
+url = "INCOLLA_QUI_L_URL_DEL_PRODOTTO"
+grams = 10
+shipping_flat = 22             # da verificare al checkout (si parla di 15-30 €)
+shipping_known = false
+
+# --- Preventivo di un negozio fisico (es. a Modena): niente URL, solo i numeri ---
+# Togli "enabled = false" e aggiorna prezzo e riacquisto dopo aver chiesto il preventivo.
+[[dealers]]
+enabled = false
+name = "Banco metalli (preventivo)"
+product = "10 g"
+grams = 10
+price = 1180.00
+buyback = 1100.00
+
+# ----------------------------------------------------------------------------
+# GRAFICO (pagina docs/index.html): ETC sull'oro da confrontare con il lingotto LBMA.
+# Basta l'ISIN: il simbolo in euro si risolve da solo. Se non lo trova, aggiungi
+# symbol = "SIMBOLO.MI" (il simbolo che vedi su Yahoo Finance).
+# ----------------------------------------------------------------------------
+
+[[etc]]
+id = "ishares"
+name = "iShares Physical Gold (IE00B4ND3602)"
+isin = "IE00B4ND3602"
+ter = 0.12
+
+[[etc]]
+id = "invesco"
+name = "Invesco Physical Gold (IE00B579F325)"
+isin = "IE00B579F325"
+ter = 0.12
+
+[[etc]]
+id = "xetra"
+name = "Xetra-Gold (DE000A0S9GB0)"
+isin = "DE000A0S9GB0"
+
+[[etc]]
+id = "amundi"
+name = "Amundi Physical Gold (FR0013416716)"
+isin = "FR0013416716"
+ter = 0.12
