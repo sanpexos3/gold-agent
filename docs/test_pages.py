@@ -1,0 +1,214 @@
+"""Test offline della pagina di stato dell'agente (docs/agente.html + data/agent.json)."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import gold_agent as ga  # noqa: E402
+
+STONEX = ("<div>1191,78 €</div><div>Lordo incl. IVA</div><div>Premio: 30,00 € (2,58%)</div>"
+          "<div>Disponibilità: 980</div><div>Riacquisto 1.150,10 €</div>")
+SOLD_OUT = STONEX.replace("1191,78", "1169,67").replace("980", "0")
+CFG = ('[agent]\ntarget_grams=10\nmin_age_minutes=180\n[signal]\nmax_total_over_spot_pct={"10"=10.0}\n'
+       '[[dealers]]\nname="A"\nproduct="in stock"\nurl="http://a"\ngrams=10\nshipping_flat=29.9\n'
+       "price_regex='([\\d.]+,\\d{2})\\s*€\\s*Lordo incl\\. IVA'\nin_stock_regex='Disponibilità:\\s*[1-9]'\n"
+       '[[dealers]]\nname="B"\nproduct="sold out"\nurl="http://b"\ngrams=10\nshipping_flat=29.9\n'
+       "price_regex='([\\d.]+,\\d{2})\\s*€\\s*Lordo incl\\. IVA'\nin_stock_regex='Disponibilità:\\s*[1-9]'\n"
+       '[[dealers]]\nname="C"\nproduct="rotto"\nurl="http://c"\ngrams=10\n')
+
+
+class Resp:
+    def __init__(self, text):
+        self.text = text
+
+
+def fake_get(url, timeout=25):
+    if url == "http://a":
+        return Resp(STONEX)
+    if url == "http://b":
+        return Resp(SOLD_OUT)
+    raise ConnectionError("giu'")
+
+
+class AgentPage(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.cfg = self.tmp / "c.toml"
+        self.cfg.write_text(CFG, encoding="utf-8")
+        self.page = self.tmp / "docs" / "data" / "agent.json"
+        self.out = self.tmp / "gh_output"
+        series = [(f"d{i}", 115.0) for i in range(300)]
+        self.patches = [mock.patch.object(ga, "DATA", self.tmp / "data"),
+                        mock.patch.object(ga, "http_get", side_effect=fake_get),
+                        mock.patch.object(ga, "ref_spot", return_value=(112.0, "test")),
+                        mock.patch.object(ga, "history", return_value=(series, "test")),
+                        mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(self.out)})]
+        for p in self.patches:
+            p.start()
+        self.addCleanup(lambda: [p.stop() for p in self.patches])
+
+    def run_main(self, *extra):
+        return ga.main(["--config", str(self.cfg), "--pages", "--page-json", str(self.page), *extra])
+
+    def test_report_content(self):
+        self.assertEqual(self.run_main(), 0)
+        d = json.loads(self.page.read_text(encoding="utf-8"))
+        self.assertEqual(d["verdict"], "COMPRA")
+        self.assertEqual(d["grams"], 10.0)
+        self.assertEqual(d["spot"]["eur_g"], 112.0)
+        self.assertEqual([q["dealer"] for q in d["quotes"]], ["A", "B"])  # prima il disponibile, poi l'esaurito
+        self.assertTrue(d["quotes"][0]["available"])
+        self.assertFalse(d["quotes"][1]["available"])
+        self.assertAlmostEqual(d["quotes"][0]["total"], 1221.68)
+        self.assertAlmostEqual(d["quotes"][0]["loss_pct"], (1221.68 - 1150.10) / 1221.68 * 100, places=2)
+        self.assertEqual([e["dealer"] for e in d["errors"]], ["C"])
+        self.assertEqual(d["thresholds"]["max_total_over_spot_pct"], 10.0)
+        self.assertEqual(len(d["history"]), 1)
+        self.assertEqual(d["history"][0]["verdict"], "COMPRA")
+        self.assertIn("ran=true", self.out.read_text())
+
+    def test_fresh_report_skips_dealers_unless_forced(self):
+        self.run_main()
+        ga.http_get.reset_mock()
+        self.assertEqual(self.run_main(), 0)                       # report recente: non rilegge i siti
+        ga.http_get.assert_not_called()
+        self.assertIn("ran=false", self.out.read_text())
+        self.assertEqual(len(json.loads(self.page.read_text())["history"]), 1)
+        self.run_main("--force")                                    # forzato: rilegge e allunga lo storico
+        self.assertEqual(len(json.loads(self.page.read_text())["history"]), 2)
+
+    def test_stale_report_is_refreshed(self):
+        self.run_main()
+        d = json.loads(self.page.read_text())
+        d["generated"] = "2026-01-01T00:00:00Z"
+        self.page.write_text(json.dumps(d), encoding="utf-8")
+        self.run_main()
+        self.assertEqual(len(json.loads(self.page.read_text())["history"]), 2)
+
+    def test_no_write_leaves_files_alone(self):
+        ga.main(["--config", str(self.cfg), "--pages", "--page-json", str(self.page), "--no-write"])
+        self.assertFalse(self.page.exists())
+        self.assertFalse((self.tmp / "data" / "history.csv").exists())
+
+    def test_telegram_only_no_ntfy(self):
+        with mock.patch.dict(os.environ, {"NTFY_TOPIC": "x"}, clear=False), \
+             mock.patch.object(ga.requests, "post") as post:
+            os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+            os.environ.pop("TELEGRAM_CHAT_ID", None)
+            self.assertFalse(ga.send("ciao"))
+            post.assert_not_called()
+            with mock.patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}):
+                self.assertTrue(ga.send("ciao"))
+            self.assertIn("api.telegram.org", post.call_args[0][0])
+
+
+@unittest.skipUnless(shutil.which("node"), "node non disponibile")
+class PageCore(unittest.TestCase):
+    def run_js(self, body):
+        html = (ROOT / "docs" / "agente.html").read_text(encoding="utf-8")
+        core = re.search(r"// <core>(.*?)// </core>", html, re.S).group(1)
+        res = subprocess.run(["node", "-e", core + "\n" + body], capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return json.loads(res.stdout)
+
+    def test_transitions_only_when_verdict_changes(self):
+        body = ("const h=['ASPETTA','ASPETTA','COMPRA','COMPRA','ASPETTA'].map((v,i)=>({t:i,verdict:v}));"
+                "console.log(JSON.stringify(transitions(h).map(r=>r.t)))")
+        self.assertEqual(self.run_js(body), [0, 2, 4])
+
+    def test_spark_scales_and_skips_gaps(self):
+        out = self.run_js("const s=spark([1,null,3],300,80);console.log(JSON.stringify({d:s.d,lo:s.lo,hi:s.hi}))")
+        self.assertEqual((out["lo"], out["hi"]), (1, 3))
+        self.assertTrue(out["d"].startswith("M0.0 76.0 L300.0 4.0"))   # minimo in basso, massimo in alto
+
+    def test_spark_threshold_extends_scale_and_few_points_is_empty(self):
+        out = self.run_js("const s=spark([4,5],300,80,2,8);console.log(JSON.stringify([s.y(2),s.y(8),spark([1],300,80).d]))")
+        self.assertEqual(out, [76.0, 4.0, ""])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class BarsRecording(unittest.TestCase):
+    """Orovilla/Italpreziosi 10 g e 20 g: l'agente registra tutti i tagli e li espone alla pagina Lingotti."""
+
+    def test_all_sizes_recorded_ranking_only_target_and_bars_grow(self):
+        tmp = Path(tempfile.mkdtemp())
+        cfg = tmp / "c.toml"
+        cfg.write_text(CFG + '[[dealers]]\nname="D"\nproduct="20 g"\nurl="http://a"\ngrams=20\nshipping_flat=0\n'
+                       "price_regex='([\\d.]+,\\d{2})\\s*€\\s*Lordo incl\\. IVA'\n", encoding="utf-8")
+        page, series = tmp / "agent.json", [(f"d{i}", 115.0) for i in range(300)]
+        with mock.patch.object(ga, "DATA", tmp / "data"), mock.patch.object(ga, "http_get", side_effect=fake_get), \
+             mock.patch.object(ga, "ref_spot", return_value=(112.0, "test")), \
+             mock.patch.object(ga, "history", return_value=(series, "test")):
+            for i in range(2):
+                if i:
+                    time.sleep(1.1)   # i giri reali distano minuti: qui basta cambiare il secondo del timestamp
+                ga.main(["--config", str(cfg), "--pages", "--page-json", str(page), "--force"])
+        d = json.loads(page.read_text(encoding="utf-8"))
+        self.assertEqual([q["dealer"] for q in d["quotes"]], ["A", "B"])      # classifica: solo il taglio da 10 g
+        by = {b["id"]: b for b in d["bars"]}
+        self.assertEqual(sorted(by), ["a-10", "d-20"])                         # B e' esaurito: nessuna linea
+        self.assertEqual(len(by["a-10"]["points"]), 2)
+        self.assertEqual(by["d-20"]["grams"], 20)
+        self.assertEqual(by["a-10"]["points"][0][1:], [1191.78, 112.0])       # [ts, prezzo, oro spot]
+        rows = (tmp / "data" / "quotes.csv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(rows[0], ",".join(ga.QUOTE_FIELDS))
+        self.assertEqual(len(rows), 1 + 2 * 3)                                 # 3 prezzi letti per giro (A, B, D)
+
+    def test_bars_from_rows_picks_cheapest_available_per_run(self):
+        mk = lambda ts, prod, price, av="1": {"ts_utc": ts, "dealer": "StoneX", "product": prod, "grams": "10",
+                                              "price": price, "shipping": "0", "spot_eur_g": "112", "available": av}
+        rows = [mk("2026-12-01T10:00:00Z", "X", "1200.00"), mk("2026-12-01T10:00:00Z", "Y", "1190.00"),
+                mk("2026-12-01T10:00:00Z", "Z", "1100.00", "0"), mk("2026-12-02T10:00:00Z", "X", "1210.00")]
+        (s,) = ga.bars_from_rows(rows)
+        self.assertEqual([p[1] for p in s["points"]], [1190.0, 1210.0])
+        self.assertEqual((s["dealer"], s["grams"], s["product"]), ("StoneX", 10.0, "X"))
+
+
+@unittest.skipUnless(shutil.which("node"), "node non disponibile")
+class LingottiCore(unittest.TestCase):
+    def run_js(self, body):
+        html = (ROOT / "docs" / "lingotti.html").read_text(encoding="utf-8")
+        core = re.search(r"// <core>(.*?)// </core>", html, re.S).group(1)
+        res = subprocess.run(["node", "-e", core + "\n" + body], capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return json.loads(res.stdout)
+
+    DATA = """
+    const D=86400,T=1800000000;
+    const lb=[];for(let i=0;i<2000;i++)lb.push([T-(1999-i)*D,3000+i]);           // EUR/oncia
+    const prices={series:[{kind:'lbma',y10:lb}]};
+    const agent={bars:[{id:'orovilla-10',dealer:'Orovilla',grams:10,product:'p',points:[[T-D,1290,110],[T,1289,111]]},
+                       {id:'orovilla-20',dealer:'Orovilla',grams:20,product:'q',points:[[T,2480,111]]}],
+                 history:[{t:new Date((T-D)*1000).toISOString(),spot:110},{t:new Date(T*1000).toISOString(),spot:111}]};
+    """
+
+    def test_week_lines_and_scaling(self):
+        out = self.run_js(self.DATA + "const L=buildLines(agent,prices,10,'1S');"
+                          "console.log(JSON.stringify(L.map(l=>[l.id,l.pts.length,l.pts[l.pts.length-1][1]])))")
+        by = {i: (n, v) for i, n, v in out}
+        self.assertEqual(sorted(by), ["lbma", "orovilla-10", "spot"])           # niente linea per il 20 g
+        self.assertAlmostEqual(by["lbma"][1], (3000 + 1999) / 31.1034768 * 10)  # valore dell'oro nel lingotto
+        self.assertEqual(by["lbma"][0], 8)                                       # 7 giorni = 8 punti giornalieri
+        self.assertEqual(by["spot"][1], 1110)                                    # spot 111 EUR/g x 10 g
+        self.assertEqual(by["orovilla-10"], (2, 1289))
+
+    def test_five_years_has_no_spot_and_cuts_history(self):
+        out = self.run_js(self.DATA + "const L=buildLines(agent,prices,20,'5A');"
+                          "console.log(JSON.stringify(L.map(l=>[l.id,l.pts.length])))")
+        self.assertEqual(dict(map(tuple, out)), {"lbma": 1827, "orovilla-20": 1})  # 5 anni = 1826 giorni + 1
+
+    def test_missing_prices_still_returns_dealers(self):
+        out = self.run_js(self.DATA + "console.log(JSON.stringify(buildLines(agent,null,10,'1S').map(l=>l.id)))")
+        self.assertEqual(out, ["spot", "orovilla-10"])

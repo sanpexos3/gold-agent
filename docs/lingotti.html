@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lingotti 10 g e 20 g: Orovilla contro Italpreziosi</title>
+<style>
+:root{--bg:#f6f4ee;--card:#fff;--ink:#1d1b16;--mute:#6b665a;--line:#e4dfd2;--acc:#a8791a;--up:#1f7a45;--down:#a32d2d}
+@media (prefers-color-scheme:dark){:root{--bg:#15130f;--card:#1f1c16;--ink:#f1ede2;--mute:#a59f90;--line:#38332a;--acc:#e0b04a;--up:#6fd49a;--down:#f08a8a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:760px;margin:0 auto;padding:16px 14px 40px;display:grid;gap:12px}
+h1{font-size:1.25rem;margin:0}h2{font-size:.8rem;margin:0 0 8px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.sub,.foot,#note{color:var(--mute);font-size:.8rem;margin:2px 0}a{color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.btns,.chips{display:flex;flex-wrap:wrap;gap:8px}
+button,label.chip{font:inherit;font-size:.9rem;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 13px;cursor:pointer}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+label.chip{display:inline-flex;align-items:center;gap:6px}label.chip input{margin:0}.dot{width:10px;height:10px;border-radius:50%}
+#chart{height:340px;width:100%}#legend{font-size:.82rem;min-height:2.6em;display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:6px}
+table{width:100%;border-collapse:collapse;font-size:.85rem}th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:500}
+#cmp{font-size:.9rem;margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Lingotti 10 g e 20 g: Orovilla contro Italpreziosi</h1><p class="sub" id="stamp">Carico i dati…</p>
+<p class="sub"><a href="index.html">Grafico LBMA contro ETC</a> · <a href="agente.html">Agente</a> · <b>Lingotti</b></p></header>
+<div class="btns" id="sizes" role="group" aria-label="Taglio"></div>
+<div class="btns" id="ranges" role="group" aria-label="Periodo"></div>
+<div class="chips" id="chips"></div>
+<section class="card"><div id="legend"></div><div id="chart"></div><p id="note"></p></section>
+<section class="card" style="overflow-x:auto"><h2>Ultimo prezzo letto</h2><table id="tbl"></table><p id="cmp"></p></section>
+<p class="foot">Prezzi di listino dei lingotti, spedizione esclusa, in euro per lingotto. «Oro» è il valore dell’oro contenuto: fixing LBMA PM (euro) per peso; nella settimana anche l’oro spot letto dall’agente. La differenza tra le linee e l’oro è il premio del rivenditore. I prezzi storici dei rivenditori non sono recuperabili: le loro linee partono dal primo giorno in cui l’agente li ha registrati. Non è un consiglio finanziario.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+// <core>
+const OZ=31.1034768,RANGES={'1S':{days:7},'5A':{days:1826}};
+const DAY=86400;
+function lastTs(a){return a&&a.length?a[a.length-1][0]:0}
+function buildLines(agent,prices,g,rk){
+  const lb=((prices&&prices.series)||[]).find(s=>s.kind==='lbma'),bars=((agent&&agent.bars)||[]).filter(b=>b.grams===g);
+  const hist=((agent&&agent.history)||[]).filter(h=>h.spot).map(h=>[Math.floor(Date.parse(h.t)/1000),h.spot*g]);
+  const lbp=lb?lb.y10.map(p=>[p[0],p[1]/OZ*g]):[];
+  const ref=Math.max(lastTs(lbp),lastTs(hist),...bars.map(b=>lastTs(b.points)));
+  const lim=ref-RANGES[rk].days*DAY,cut=a=>a.filter(p=>p[0]>=lim);
+  const lines=[];
+  if(lbp.length)lines.push({id:'lbma',name:'Oro LBMA',kind:'market',pts:cut(lbp)});
+  if(rk==='1S'&&hist.length)lines.push({id:'spot',name:'Oro spot',kind:'market',pts:cut(hist)});
+  bars.forEach(b=>lines.push({id:b.id,name:b.dealer,kind:'dealer',product:b.product,pts:cut(b.points.map(p=>[p[0],p[1]])),
+    last:b.points[b.points.length-1],first:b.points[0][0]}));
+  return lines.filter(l=>l.pts.length>0);
+}
+// </core>
+const COL={lbma:'#d4a017',spot:'#9ca3af',Orovilla:'#c2410c',Italpreziosi:'#2f7fd1',StoneX:'#15803d'},EXTRA=['#9333ea','#0e7490','#be185d'];
+const $=id=>document.getElementById(id);
+const eur=x=>x.toLocaleString('it-IT',{style:'currency',currency:'EUR'});
+const pc=x=>(x>0?'+':'')+x.toFixed(1).replace('.',',')+'%';
+let AG=null,PR=null,size=10,range='1S',off=new Set(),chart=null,lines=[],cur=[];
+const color=(l,i)=>COL[l.id]||COL[l.name]||EXTRA[i%EXTRA.length];
+const shift=(t,w)=>w?t-new Date(t*1000).getTimezoneOffset()*60:t;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const sizes=()=>[...new Set(AG.bars.map(b=>b.grams))].sort((a,b)=>a-b);
+
+function buttons(id,items,cur,fn){$(id).replaceChildren(...items.map(([k,t])=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.className=k===cur?'on':'';b.onclick=()=>{fn(k)};return b}))}
+function legend(p){
+  $('legend').replaceChildren(...cur.map((l,i)=>{
+    let v=l.pts[l.pts.length-1][1];
+    if(p&&p.time!==undefined&&lines[i]){const d=p.seriesData.get(lines[i]);if(d)v=d.value}
+    const s=document.createElement('span');s.style.color=color(l,i);s.textContent=l.name+' '+eur(v);return s}));
+}
+function draw(){
+  const w=range==='1S';
+  buttons('sizes',sizes().map(g=>[g,g+' g']),size,g=>{size=g;draw()});
+  buttons('ranges',[['1S','1 settimana'],['5A','5 anni']],range,k=>{range=k;draw()});
+  const all=buildLines(AG,PR,size,range);
+  $('chips').replaceChildren(...all.map((l,i)=>{
+    const lb=document.createElement('label'),c=document.createElement('input'),d=document.createElement('span'),t=document.createElement('span');
+    lb.className='chip';c.type='checkbox';c.checked=!off.has(l.id);c.onchange=()=>{c.checked?off.delete(l.id):off.add(l.id);draw()};
+    d.className='dot';d.style.background=color(l,i);t.textContent=l.name;lb.append(c,d,t);return lb}));
+  cur=all.filter(l=>!off.has(l.id));
+  if(!chart){
+    chart=LightweightCharts.createChart($('chart'),{autoSize:true,layout:{background:{type:'solid',color:'transparent'},textColor:css('--mute')},
+      grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},rightPriceScale:{borderVisible:false},timeScale:{borderVisible:false}});
+    chart.subscribeCrosshairMove(legend);
+  }
+  chart.applyOptions({timeScale:{timeVisible:w,secondsVisible:false}});
+  lines.forEach(l=>chart.removeSeries(l));lines=[];
+  cur.forEach((l,i)=>{
+    const ln=chart.addLineSeries({color:color(l,i),lineWidth:l.kind==='dealer'?2:1,lineStyle:l.id==='spot'?2:0,priceLineVisible:false,lastValueVisible:false,
+      priceFormat:{type:'custom',formatter:eur}});
+    const data=l.pts.map(p=>({time:shift(p[0],w),value:p[1]}));ln.setData(data);
+    if(l.kind==='dealer'&&data.length<=60)ln.setMarkers(data.map(d=>({time:d.time,position:'inBar',color:color(l,i),shape:'circle',size:0.6})));
+    lines.push(ln)});
+  chart.timeScale().fitContent();legend(null);
+  const d=all.filter(l=>l.kind==='dealer'),first=d.length?Math.min(...d.map(l=>l.first)):null;
+  $('note').textContent=(w?'Ultimi 7 giorni.':'Ultimi 5 anni.')+(first?' Prezzi dei rivenditori registrati dal '+new Date(first*1000).toLocaleDateString('it-IT')+'.':' Nessun prezzo dei rivenditori registrato per questo taglio.');
+  const tb=$('tbl');tb.replaceChildren();
+  const head=document.createElement('tr');['Rivenditore','Prezzo','€/g','Sull’oro'].forEach(h=>{const th=document.createElement('th');th.textContent=h;head.append(th)});tb.append(head);
+  const spot=AG.spot&&AG.spot.eur_g,lastP={};
+  d.forEach(l=>{
+    const [t,price,s]=l.last,ref=s||spot,tr=document.createElement('tr');lastP[l.name]=price;
+    [l.name+' · '+l.product,eur(price),(price/size).toFixed(2).replace('.',',')+' €/g',ref?pc((price/(ref*size)-1)*100):'–'].forEach(x=>{const td=document.createElement('td');td.textContent=x;tr.append(td)});tb.append(tr)});
+  $('cmp').textContent=lastP.Orovilla&&lastP.Italpreziosi?'Orovilla contro Italpreziosi: '+eur(lastP.Orovilla-lastP.Italpreziosi)+' ('+pc((lastP.Orovilla/lastP.Italpreziosi-1)*100)+').':'';
+}
+Promise.all([fetch('data/agent.json',{cache:'no-store'}),fetch('data/prices.json',{cache:'no-store'})]).then(rs=>{
+  if(!rs[0].ok)throw new Error('agent.json '+rs[0].status);return Promise.all([rs[0].json(),rs[1].ok?rs[1].json():null])}).then(([a,p])=>{
+  AG=a;PR=p;if(!AG.bars||!AG.bars.length)throw new Error('nessun prezzo di rivenditori registrato');
+  if(!sizes().includes(size))size=sizes()[0];
+  $('stamp').textContent='Aggiornato il '+new Date(a.generated).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})+(p?'':' · senza storico LBMA');
+  draw();
+}).catch(e=>{$('stamp').textContent='Dati non disponibili: esegui il workflow «chiusura-oro» ('+e.message+').'});
+</script>
+</body>
+</html>
