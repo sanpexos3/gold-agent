@@ -105,7 +105,8 @@ class Build(unittest.TestCase):
                 return [(ts(2026, 12, 12, 9), 10.0), (ts(2026, 12, 12, 9, 5), 10.1)], {"currency": "EUR"}
             return [(ts(2026, 12, 10, 8), 70.0), (ts(2026, 12, 11, 8), 71.0)], {"currency": "EUR", "gmtoffset": 3600}
 
-        with mock.patch.object(fp, "lbma", self.fake), mock.patch.object(fp, "resolve", fake_resolve), \
+        with mock.patch.object(fp, "MIN_HISTORY", 2), mock.patch.object(fp, "lbma", self.fake), \
+             mock.patch.object(fp, "resolve", fake_resolve), \
              mock.patch.object(fp, "yahoo", fake_yahoo), mock.patch.object(fp, "spot_intraday",
                                                                          return_value=[(1, 3500.0), (2, 3501.0)]):
             data = fp.build(self.CFG)

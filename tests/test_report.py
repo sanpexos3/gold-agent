@@ -51,7 +51,7 @@ class Render(unittest.TestCase):
         md = rm.render(PRICES, AGENT, NOW)
         for needle in ["## Agente: ASPETTA · 10 g", "- costo totale +7,5% sull'oro", "Ultimo segnale di acquisto: 2026-12-10",
                        "Oro 112,9 €/g", "24% sotto il massimo", "StoneX · 10 g Perth", "1.213,60 €", "+7,5%",
-                       "(spedizione da verificare) (non disponibile)", "Non letti: Intercoins 10 g.",
+                       "(spedizione da verificare) (non disponibile)", "Non letti: Intercoins 10 g (x).",
                        "## Lingotto LBMA contro ETC", "| Periodo | LBMA | iShares |", "Scarto rispetto all'LBMA",
                        "### Ultimi 15 giorni", "Serie non lette: Amundi", "Non è una previsione"]:
             self.assertIn(needle, md)
@@ -89,12 +89,35 @@ class Log(unittest.TestCase):
         (tmp / "p.json").write_text(json.dumps(PRICES), encoding="utf-8")
         (tmp / "a.json").write_text(json.dumps(AGENT), encoding="utf-8")
         args = ["--prices", str(tmp / "p.json"), "--agent", str(tmp / "a.json"), "--out", str(tmp / "ORO.md"),
-                "--log-dir", str(tmp / "storico")]
+                "--log-dir", str(tmp / "storico"), "--charts-dir", str(tmp / "grafici"), "--status", str(tmp / "s.json")]
         self.assertEqual(rm.main(args), 0)
         self.assertTrue((tmp / "ORO.md").read_text(encoding="utf-8").startswith("# Oro · aggiornato il"))
         self.assertEqual(rm.main(["--prices", str(tmp / "x"), "--agent", str(tmp / "y"), "--out", str(tmp / "N.md"),
-                                  "--log-dir", str(tmp / "s2")]), 1)
+                                  "--log-dir", str(tmp / "s2"), "--charts-dir", str(tmp / "g2")]), 1)
         self.assertFalse((tmp / "N.md").exists())
+
+
+class ChartsInReport(unittest.TestCase):
+    def test_images_embedded_and_svg_files_written(self):
+        import xml.etree.ElementTree as ET
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "p.json").write_text(json.dumps(PRICES), encoding="utf-8")
+        (tmp / "a.json").write_text(json.dumps(AGENT), encoding="utf-8")
+        rc = rm.main(["--prices", str(tmp / "p.json"), "--agent", str(tmp / "a.json"), "--status", str(tmp / "none.json"),
+                      "--out", str(tmp / "ORO.md"), "--log-dir", str(tmp / "storico"), "--charts-dir", str(tmp / "grafici")])
+        self.assertEqual(rc, 0)
+        md = (tmp / "ORO.md").read_text(encoding="utf-8")
+        self.assertIn("## Grafici", md)
+        self.assertIn("![Ultima settimana: oro e lingotti](grafici/ultima-settimana.svg)", md)
+        self.assertIn("![Ultimi 5 anni: oro e lingotti](grafici/ultimi-5-anni.svg)", md)
+        for n in ("ultima-settimana.svg", "ultimi-5-anni.svg"):
+            self.assertEqual(ET.parse(tmp / "grafici" / n).getroot().tag, "{http://www.w3.org/2000/svg}svg")
+
+    def test_missing_prices_explains_why(self):
+        status = {"errors": ["Storico dell'oro: nessuna fonte ha risposto"], "notes": ["LBMA: HTTPError: 403", "Stooq: solo 0 giorni"]}
+        md = rm.render(None, AGENT, NOW, status)
+        self.assertIn("Motivo dell'ultimo tentativo di lettura: Storico dell'oro: nessuna fonte ha risposto · LBMA: HTTPError: 403", md)
+        self.assertNotIn("## Grafici", md)                                   # senza immagini passate non ne scrive
 
 
 if __name__ == "__main__":
