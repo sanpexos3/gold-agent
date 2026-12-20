@@ -187,26 +187,13 @@ def ref_spot():
 
 
 def history():
-    """Serie giornaliera [(data, EUR/g)]. Fonte: fixing LBMA PM in EUR; ripiego: Stooq."""
+    """Serie giornaliera [(data, EUR/g)] con fonti di riserva (vedi fetch_prices.gold_daily)."""
     try:
-        rows = http_get("https://prices.lbma.org.uk/json/gold_pm.json", timeout=40).json()
-        out = [(r["d"], r["v"][2] / OZ) for r in rows if len(r.get("v") or []) > 2 and r["v"][2]]
-        if len(out) > 250:
-            return out[-400:], "fixing LBMA PM (EUR)"
+        import fetch_prices
+        pts, src, _ = fetch_prices.gold_daily()
+        return [(datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d"), v / OZ) for t, v in pts][-400:], src
     except Exception:
-        pass
-    try:
-        def closes(sym):
-            txt = http_get(f"https://stooq.com/q/d/l/?s={sym}&i=d").text
-            return {r["Date"]: float(r["Close"]) for r in csv.DictReader(txt.splitlines())
-                    if r.get("Close") not in (None, "", "N/D")}
-        xau, fx = closes("xauusd"), closes("eurusd")
-        out = [(d, xau[d] / fx[d] / OZ) for d in sorted(xau) if d in fx]
-        if len(out) > 250:
-            return out[-400:], "Stooq XAUUSD/EURUSD"
-    except Exception:
-        pass
-    return [], ""
+        return [], ""
 
 
 def indicators(series, spot):

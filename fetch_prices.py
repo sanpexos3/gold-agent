@@ -10,6 +10,7 @@ Gli ETC si indicano per ISIN in config.toml ([[etc]]); il simbolo si risolve da 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import sys
 import time
@@ -23,6 +24,7 @@ import requests
 ROOT = Path(__file__).resolve().parent
 UA = {"User-Agent": "Mozilla/5.0 (compatible; gold-chart/1.0; uso personale)"}
 PREFER = (".MI", ".DE", ".PA", ".AS", ".F", ".SG")  # borse preferite per la quotazione in euro
+MIN_HISTORY = 250                                   # giorni minimi perche' una fonte dello storico sia accettata
 
 
 def get_json(url, params=None, timeout=30, retries=3):
@@ -126,6 +128,67 @@ def lbma_fix_today():
     return res
 
 
+# ------------------------------------------------------------------ storico dell'oro con fonti di riserva
+
+def _ts_day(d: str) -> int:
+    return int(datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+
+
+def _src_lbma():
+    return lbma("pm")[-2700:]
+
+
+def _src_yahoo_eur():
+    pts, meta = yahoo("XAUEUR=X", "10y", "1d")
+    return to_day(pts, meta)
+
+
+def _src_yahoo_futures():
+    g, gm = yahoo("GC=F", "10y", "1d")
+    f, fm = yahoo("EURUSD=X", "10y", "1d")
+    gd, fd = dict(to_day(g, gm)), dict(to_day(f, fm))
+    return [(t, gd[t] / fd[t]) for t in sorted(gd) if t in fd]
+
+
+def _src_stooq():
+    def closes(sym):
+        txt = requests.get(f"https://stooq.com/q/d/l/?s={sym}&i=d", headers=UA, timeout=30).text
+        out = {}
+        for r in csv.DictReader(txt.splitlines()):
+            try:
+                out[r["Date"]] = float(r["Close"])
+            except (KeyError, ValueError, TypeError):
+                continue
+        return out
+    xau, fx = closes("xauusd"), closes("eurusd")
+    return [(_ts_day(d), xau[d] / fx[d]) for d in sorted(xau) if d in fx]
+
+
+def _src_dbnomics():
+    j = get_json("https://api.db.nomics.world/v22/series/LBMA/gold_D/gold_D_EUR_PM",
+                 {"observations": 1, "format": "json"})
+    doc = j["series"]["docs"][0]
+    return [(_ts_day(p), float(v)) for p, v in zip(doc["period"], doc["value"]) if isinstance(v, (int, float))]
+
+
+SOURCES = (("LBMA", _src_lbma), ("Yahoo XAUEUR", _src_yahoo_eur), ("Yahoo oro/cambio", _src_yahoo_futures),
+           ("Stooq", _src_stooq), ("DBnomics", _src_dbnomics))
+
+
+def gold_daily():
+    """Oro in EUR/oncia, un punto al giorno. Prova le fonti in ordine. Ritorna (punti, fonte, note)."""
+    notes = []
+    for name, fn in SOURCES:
+        try:
+            pts = clean(fn())
+            if len(pts) >= MIN_HISTORY:
+                return pts, name, notes
+            notes.append(f"{name}: solo {len(pts)} giorni")
+        except Exception as e:
+            notes.append(f"{name}: {type(e).__name__}: {e}"[:140])
+    return [], "", notes
+
+
 # ------------------------------------------------------------------ assemblaggio
 
 def clean(pts):
@@ -138,16 +201,17 @@ def clean(pts):
 
 def build(cfg: dict) -> dict:
     series, errors = [], []
-    try:
-        series.append({"id": "lbma", "name": "Lingotto LBMA (€/oncia)", "kind": "lbma", "unit": "€/oz",
+    pts, src, notes = gold_daily()
+    if pts:
+        series.append({"id": "lbma", "name": "Lingotto LBMA (€/oncia)", "kind": "lbma", "unit": "€/oz", "source": src,
                        "d1_note": "Intraday: oro spot. L’LBMA pubblica solo due fixing al giorno.",
-                       "y10": clean(lbma("pm")[-2700:]), "d1": []})
+                       "y10": pts[-2700:], "d1": []})
         try:
             series[0]["d1"] = clean(spot_intraday())
         except Exception as e:
             errors.append(f"Oro spot intraday: {e}")
-    except Exception as e:
-        errors.append(f"LBMA: {e}")
+    else:
+        errors.append("Storico dell'oro: nessuna fonte ha risposto")
     for e in cfg.get("etc", []):
         try:
             sym = e.get("symbol") or resolve(e["isin"])
@@ -164,7 +228,7 @@ def build(cfg: dict) -> dict:
         except Exception as ex:
             errors.append(f"{e.get('name', e.get('id'))}: {ex}")
     return {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "fix": lbma_fix_today(), "series": series, "errors": errors}
+            "fix": lbma_fix_today(), "series": series, "errors": errors, "notes": notes}
 
 
 def main(argv=None) -> int:
@@ -175,6 +239,13 @@ def main(argv=None) -> int:
     cfg = tomllib.loads(Path(args.config).read_text(encoding="utf-8"))
     data = build(cfg)
     usable = [s for s in data["series"] if len(s["y10"]) > 1]
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)   # diagnostica sempre scritta, anche se tutto fallisce
+    (out.parent / "prices_status.json").write_text(json.dumps(
+        {"generated": data["generated"], "ok": bool(usable), "errors": data["errors"], "notes": data.get("notes", [])},
+        ensure_ascii=False), encoding="utf-8")
+    for n in data.get("notes", []):
+        print("  nota:", n, file=sys.stderr)
     for s in data["series"]:
         print(f"{s['id']:>10}: {len(s['y10'])} giorni, {len(s['d1'])} punti intraday")
     for err in data["errors"]:
@@ -182,8 +253,6 @@ def main(argv=None) -> int:
     if not usable:
         print("Nessuna serie utilizzabile: non scrivo il file.", file=sys.stderr)
         return 1
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     print(f"Scritto {out} ({out.stat().st_size // 1024} KB)")
     return 0

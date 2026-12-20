@@ -2,9 +2,10 @@
 
 Ogni giorno, dopo la chiusura della borsa, un cron esterno avvia il workflow **chiusura-oro**. Il workflow legge LBMA, ETC e rivenditori e salva i risultati nel repository:
 
-- **`ORO.md`**: l'ultimo aggiornamento, leggibile su GitHub anche da telefono e in un repository privato. Contiene il verdetto dell'agente con i motivi, la classifica dei rivenditori per costo totale, il confronto LBMA contro ETC per periodo (1 giorno, 1/3 mesi, 1/5/10 anni, con lo scarto in punti) e gli ultimi 15 giorni.
+- **`ORO.md`**: l'ultimo aggiornamento, leggibile su GitHub anche da telefono e in un repository privato. Contiene il verdetto dell'agente con i motivi, la classifica dei rivenditori per costo totale, il confronto LBMA contro ETC per periodo (1 giorno, 1/3 mesi, 1/5/10 anni, con lo scarto in punti) gli ultimi 15 giorni e, per i lingotti da 10 g e 20 g, il confronto Orovilla contro Italpreziosi (prezzo, premio sull'oro, differenza e ultimi giorni registrati).
+- **`grafici/ultima-settimana.svg`** e **`grafici/ultimi-5-anni.svg`**: i due grafici, incorporati in `ORO.md` (oro e lingotti in euro al grammo, così stanno sulla stessa scala; il premio del rivenditore è la distanza dalla linea dell'oro). Sono immagini SVG: GitHub le mostra anche da telefono.
 - **`storico/AAAA-MM.md`**: una riga al giorno (oro, verdetto, miglior offerta). Rilanciare lo stesso giorno aggiorna la riga.
-- **`docs/data/*.json`**: dati per le pagine HTML facoltative `docs/index.html` (grafico) e `docs/agente.html` (agente).
+- **`docs/data/*.json`**: dati per le pagine HTML facoltative `docs/index.html` (grafico LBMA contro ETC), `docs/agente.html` (agente) e `docs/lingotti.html` (lingotti 10 g e 20 g).
 
 GitHub non ha nessun orario programmato: lo scatta il cron esterno, quindi niente ritardi dei cron di GitHub e niente sospensione dopo 60 giorni di inattività.
 
@@ -37,6 +38,16 @@ Il servizio deve poter inviare una POST con intestazioni e corpo. cron-job.org l
 
 **Sicurezza:** il token resta nel servizio esterno. Tienilo limitato a questo repository e al solo permesso Actions; se lo perdi, revocalo da GitHub.
 
+## Lingotti 10 g e 20 g: Orovilla contro Italpreziosi
+
+L'agente legge ogni giorno **tutti** i rivenditori in `config.toml`, di ogni taglio, e li registra in `data/quotes.csv`. Per Orovilla legge i lingotti LBMA (Chimet) da 10 g e 20 g dalla pagina `https://www.orovilla.com/lingotti-oro-lbma.htm`; per Italpreziosi i lingotti da 10 g e 20 g. La pagina `docs/lingotti.html` mostra, a scelta 10 g o 20 g e per **1 settimana** o **5 anni**:
+
+- il valore dell'oro contenuto (fixing LBMA PM in euro per quel peso; nella settimana anche l'oro spot letto dall'agente);
+- il prezzo di listino dei rivenditori, spedizione esclusa; la distanza dall'oro è il loro premio;
+- la tabella dell'ultimo prezzo letto, con premio sull'oro e differenza Orovilla contro Italpreziosi.
+
+**Limite da conoscere:** i prezzi passati dei rivenditori non esistono da nessuna parte. Le loro linee partono dal primo giorno in cui l'agente li registra, quindi nel grafico a 5 anni solo l'oro ha cinque anni di storia. Per una settimana più fitta fai partire il cron più volte al giorno (ogni lettura è un punto).
+
 ## Pagine HTML (facoltative)
 
 Settings > Pages > Deploy from a branch > main > cartella `/docs`. Con un account gratuito il repository deve essere pubblico. Le pagine leggono i JSON già salvati nel repository: il grafico va da 1 giorno a 10 anni con ETC a scelta; la pagina Agente mostra verdetto, offerte e storico.
@@ -44,14 +55,17 @@ Settings > Pages > Deploy from a branch > main > cartella `/docs`. Con un accoun
 ## Da controllare al primo giro
 
 - Se un rivenditore non si legge, ORO.md scrive "Non letti: ..." e il log dell'Action dà il motivo (di solito la pagina è cambiata: aggiorna `price_regex` o l'URL).
-- La spedizione di Italpreziosi, Intercoins e Orovilla **non è verificata**: scrivi in `config.toml` il costo del checkout.
+- La spedizione di Italpreziosi, Intercoins e Orovilla **non è verificata**: scrivi in `config.toml` il costo del checkout. L'indirizzo del lingotto Italpreziosi da 20 g è da verificare.
 - Un ETC non letto: aggiungi `symbol = "XXXX.MI"` (simbolo di Yahoo Finance) nel suo blocco `[[etc]]`.
 - Se i dati hanno più di 36 ore, ORO.md lo segnala con un avviso.
+- Se nei grafici manca la linea dell'oro e ORO.md scrive "Motivo dell'ultimo tentativo di lettura", nessuna fonte dello storico ha risposto dal server di GitHub. Il motivo di ogni fonte (LBMA, Yahoo, Stooq, DBnomics) è nella stessa riga: guardala, oppure apri il log dello step "Dati LBMA ed ETC" nell'Action. L'elenco dei siti non letti mostra ora anche l'errore (per esempio 403 = il sito blocca i server di GitHub).
+- Grafico a una settimana: ha un punto per ogni lettura dell'agente. Con un solo giro vedi solo puntini; con più giri al giorno diventa una linea.
 - Nei giorni festivi di borsa il job gira comunque: il report mostra l'ultima chiusura disponibile.
 
 ## Fonti e limiti
 
-- Oro di riferimento: gold-api.com con cambio BCE. Storico e grafico: fixing LBMA PM in euro e Yahoo Finance (endpoint non ufficiale, quotazioni ritardate). A 1 giorno l'LBMA non ha dati intraday: si usa l'oro spot.
-- Il parsing dei siti è fragile per natura. Il codice è stato collaudato solo offline (53 test, pagine in un browser simulato): il primo giro reale va controllato a mano.
+- Oro di riferimento: gold-api.com con cambio BCE. Storico dell'oro: la prima fonte che risponde tra fixing LBMA PM in euro, Yahoo Finance (oro in euro, poi future e cambio), Stooq e DBnomics; il report dice quale ha usato. Gli ETC vengono da Yahoo (endpoint non ufficiale, quotazioni ritardate). A 1 giorno l'LBMA non ha dati intraday: si usa l'oro spot.
+- I prezzi LBMA sono soggetti a licenza di ICE Benchmark Administration per uso e ridistribuzione dei dati storici. Per uso personale in un repository **privato** il rischio è basso; pubblicare lo storico in un repository pubblico o su Pages è una ridistribuzione.
+- Il parsing dei siti è fragile per natura. Il codice è stato collaudato solo offline (69 test, pagine in un browser simulato, grafici SVG controllati a vista): il primo giro reale va controllato a mano.
 - Telegram è facoltativo (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` e `--notify`) e non serve.
 - Con qualunque acquisto conserva la **fattura**: senza, in Italia il 26% si applica all'intero incasso della vendita.

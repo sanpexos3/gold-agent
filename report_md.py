@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import charts  # noqa: E402
 OZ = 31.1034768
 PERIODS = [("1 giorno", "d1", None), ("1 mese", "y10", 31), ("3 mesi", "y10", 92),
            ("1 anno", "y10", 365), ("5 anni", "y10", 1826), ("10 anni", "y10", None)]
@@ -127,13 +130,18 @@ def bars_section(agent):
     return out
 
 
-def render(prices, agent, now):
+def render(prices, agent, now, status=None, images=()):
     out = [f"# Oro · aggiornato il {now.astimezone().strftime('%d/%m/%Y alle %H:%M')}",
            "", "> Non è una previsione né un consiglio finanziario. Controlla sempre prezzo, spedizione e riacquisto sul sito."]
     for name, d in (("di mercato", prices), ("dell'agente", agent)):
         h = age_hours(d["generated"], now) if d else None
         if d is None or h is None or h > STALE_HOURS:
             out += ["", f"⚠ **Dati {name} non aggiornati o mancanti** (ultimo: {d['generated'] if d else 'nessuno'})."]
+    if prices is None and status:
+        why = (status.get("errors") or []) + (status.get("notes") or [])
+        out += ["", "Motivo dell'ultimo tentativo di lettura: " + (" · ".join(why) if why else "non indicato") + "."]
+    if images:
+        out += ["", "## Grafici", ""] + [f"![{alt}]({path})" for alt, path in images]
 
     if agent:
         buy = next((r for r in reversed(agent.get("history", [])) if str(r.get("verdict", "")).startswith("COMPRA")), None)
@@ -156,7 +164,8 @@ def render(prices, agent, now):
         else:
             out.append("Nessun prezzo letto.")
         if agent["errors"]:
-            out += ["", "Non letti: " + ", ".join(f"{e['dealer']} {e['product']}" for e in agent["errors"]) + "."]
+            out += ["", "Non letti: " + "; ".join(
+                f"{e['dealer']} {e['product']}" + (f" ({e['error'][:80]})" if e.get("error") else "") for e in agent["errors"]) + "."]
         out += bars_section(agent)
 
     if prices and prices.get("series"):
@@ -216,6 +225,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--prices", default=str(ROOT / "docs" / "data" / "prices.json"))
     ap.add_argument("--agent", default=str(ROOT / "docs" / "data" / "agent.json"))
+    ap.add_argument("--status", default=str(ROOT / "docs" / "data" / "prices_status.json"))
+    ap.add_argument("--charts-dir", default=str(ROOT / "grafici"))
     ap.add_argument("--out", default=str(ROOT / "ORO.md"))
     ap.add_argument("--log-dir", default=str(ROOT / "storico"))
     args = ap.parse_args(argv)
@@ -223,7 +234,17 @@ def main(argv=None) -> int:
     if not prices and not agent:
         print("Nessun dato da riportare: non scrivo ORO.md.", file=sys.stderr)
         return 1
-    Path(args.out).write_text(render(prices, agent, datetime.now(timezone.utc)), encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    cdir = Path(args.charts_dir)
+    cdir.mkdir(parents=True, exist_ok=True)
+    now_ts = int(now.timestamp())
+    files = [("ultima-settimana.svg", "Ultima settimana: oro e lingotti", charts.week_chart),
+             ("ultimi-5-anni.svg", "Ultimi 5 anni: oro e lingotti", charts.five_year_chart)]
+    images = []
+    for name, alt, fn in files:
+        (cdir / name).write_text(fn(prices, agent, now_ts), encoding="utf-8")
+        images.append((alt, os.path.relpath(cdir / name, Path(args.out).resolve().parent).replace(os.sep, "/")))
+    Path(args.out).write_text(render(prices, agent, now, load(Path(args.status)), images), encoding="utf-8")
     p = append_log(Path(args.log_dir), prices, agent)
     print(f"Scritti {args.out} e {p}")
     return 0
