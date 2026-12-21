@@ -28,7 +28,7 @@ th{color:var(--mute);font-weight:500}.up{color:var(--up)}.down{color:var(--down)
 <div class="chips" id="chips"></div>
 <section class="card"><div id="legend"></div><div id="chart"></div><p id="note"></p></section>
 <section class="card" style="overflow-x:auto"><table id="tbl"></table></section>
-<p class="foot">Variazione percentuale dall’inizio del periodo scelto, nell’intervallo comune a tutte le serie selezionate. Lingotto LBMA = fixing PM in euro; nel grafico a 1 giorno l’LBMA non ha dati intraday, quindi si usa l’oro spot. Gli ETC si scostano dall’oro per costi (TER) e orari di borsa. Dati ritardati, a scopo informativo: non è un consiglio finanziario.</p>
+<p class="foot">Variazione percentuale dall’inizio del periodo scelto, nell’intervallo comune a tutte le serie selezionate. La serie dell’oro è il fixing LBMA PM in euro quando disponibile, altrimenti il future sull’oro in euro (Yahoo): la fonte è nel nome della serie. A 1 giorno non ci sono dati LBMA intraday e si usa l’oro spot. Gli ETC si scostano dall’oro per costi (TER) e orari di borsa. Dati ritardati, a scopo informativo: non è un consiglio finanziario.</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <script>

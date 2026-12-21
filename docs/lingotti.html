@@ -31,12 +31,12 @@ table{width:100%;border-collapse:collapse;font-size:.85rem}th,td{text-align:righ
 <div class="chips" id="chips"></div>
 <section class="card"><div id="legend"></div><div id="chart"></div><p id="note"></p></section>
 <section class="card" style="overflow-x:auto"><h2>Ultimo prezzo letto</h2><table id="tbl"></table><p id="cmp"></p></section>
-<p class="foot">Prezzi di listino dei lingotti, spedizione esclusa, in euro per lingotto. «Oro» è il valore dell’oro contenuto: fixing LBMA PM (euro) per peso; nella settimana anche l’oro spot letto dall’agente. La differenza tra le linee e l’oro è il premio del rivenditore. I prezzi storici dei rivenditori non sono recuperabili: le loro linee partono dal primo giorno in cui l’agente li ha registrati. Non è un consiglio finanziario.</p>
+<p class="foot">Prezzi di listino dei lingotti, spedizione esclusa, in euro per lingotto. «Oro» è il valore dell’oro contenuto, per quel peso: fixing LBMA PM in euro quando disponibile, altrimenti il future sull’oro in euro; nelle 2 settimane anche l’oro spot letto dall’agente. La differenza tra le linee e l’oro è il premio del rivenditore. I prezzi storici dei rivenditori non sono recuperabili: le loro linee partono dal primo giorno in cui l’agente li ha registrati. Non è un consiglio finanziario.</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 // <core>
-const OZ=31.1034768,RANGES={'1S':{days:7},'5A':{days:1826}};
+const OZ=31.1034768,RANGES={'2S':{days:14},'5A':{days:1826}};
 const DAY=86400;
 function lastTs(a){return a&&a.length?a[a.length-1][0]:0}
 function buildLines(agent,prices,g,rk){
@@ -46,8 +46,8 @@ function buildLines(agent,prices,g,rk){
   const ref=Math.max(lastTs(lbp),lastTs(hist),...bars.map(b=>lastTs(b.points)));
   const lim=ref-RANGES[rk].days*DAY,cut=a=>a.filter(p=>p[0]>=lim);
   const lines=[];
-  if(lbp.length)lines.push({id:'lbma',name:'Oro LBMA',kind:'market',pts:cut(lbp)});
-  if(rk==='1S'&&hist.length)lines.push({id:'spot',name:'Oro spot',kind:'market',pts:cut(hist)});
+  if(lbp.length)lines.push({id:'lbma',name:lb.short==='LBMA'?'Oro LBMA':'Oro',kind:'market',pts:cut(lbp)});
+  if(rk==='2S'&&hist.length)lines.push({id:'spot',name:'Oro spot',kind:'market',pts:cut(hist)});
   bars.forEach(b=>lines.push({id:b.id,name:b.dealer,kind:'dealer',product:b.product,pts:cut(b.points.map(p=>[p[0],p[1]])),
     last:b.points[b.points.length-1],first:b.points[0][0]}));
   return lines.filter(l=>l.pts.length>0);
@@ -57,7 +57,7 @@ const COL={lbma:'#d4a017',spot:'#9ca3af',Orovilla:'#c2410c',Italpreziosi:'#2f7fd
 const $=id=>document.getElementById(id);
 const eur=x=>x.toLocaleString('it-IT',{style:'currency',currency:'EUR'});
 const pc=x=>(x>0?'+':'')+x.toFixed(1).replace('.',',')+'%';
-let AG=null,PR=null,size=10,range='1S',off=new Set(),chart=null,lines=[],cur=[];
+let AG=null,PR=null,size=10,range='2S',off=new Set(),chart=null,lines=[],cur=[];
 const color=(l,i)=>COL[l.id]||COL[l.name]||EXTRA[i%EXTRA.length];
 const shift=(t,w)=>w?t-new Date(t*1000).getTimezoneOffset()*60:t;
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -71,9 +71,9 @@ function legend(p){
     const s=document.createElement('span');s.style.color=color(l,i);s.textContent=l.name+' '+eur(v);return s}));
 }
 function draw(){
-  const w=range==='1S';
+  const w=range==='2S';
   buttons('sizes',sizes().map(g=>[g,g+' g']),size,g=>{size=g;draw()});
-  buttons('ranges',[['1S','1 settimana'],['5A','5 anni']],range,k=>{range=k;draw()});
+  buttons('ranges',[['2S','2 settimane'],['5A','5 anni']],range,k=>{range=k;draw()});
   const all=buildLines(AG,PR,size,range);
   $('chips').replaceChildren(...all.map((l,i)=>{
     const lb=document.createElement('label'),c=document.createElement('input'),d=document.createElement('span'),t=document.createElement('span');
@@ -95,7 +95,7 @@ function draw(){
     lines.push(ln)});
   chart.timeScale().fitContent();legend(null);
   const d=all.filter(l=>l.kind==='dealer'),first=d.length?Math.min(...d.map(l=>l.first)):null;
-  $('note').textContent=(w?'Ultimi 7 giorni.':'Ultimi 5 anni.')+(first?' Prezzi dei rivenditori registrati dal '+new Date(first*1000).toLocaleDateString('it-IT')+'.':' Nessun prezzo dei rivenditori registrato per questo taglio.');
+  $('note').textContent=(w?'Ultimi 14 giorni.':'Ultimi 5 anni.')+(first?' Prezzi dei rivenditori registrati dal '+new Date(first*1000).toLocaleDateString('it-IT')+'.':' Nessun prezzo dei rivenditori registrato per questo taglio.');
   const tb=$('tbl');tb.replaceChildren();
   const head=document.createElement('tr');['Rivenditore','Prezzo','€/g','Sull’oro'].forEach(h=>{const th=document.createElement('th');th.textContent=h;head.append(th)});tb.append(head);
   const spot=AG.spot&&AG.spot.eur_g,lastP={};
