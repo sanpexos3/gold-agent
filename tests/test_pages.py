@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -136,3 +137,101 @@ class PageCore(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BarsRecording(unittest.TestCase):
+    """Orovilla/Italpreziosi 10 g e 20 g: l'agente registra tutti i tagli e li espone alla pagina Lingotti."""
+
+    def test_all_sizes_recorded_ranking_only_target_and_bars_grow(self):
+        tmp = Path(tempfile.mkdtemp())
+        cfg = tmp / "c.toml"
+        cfg.write_text(CFG + '[[dealers]]\nname="D"\nproduct="20 g"\nurl="http://a"\ngrams=20\nshipping_flat=0\n'
+                       "price_regex='([\\d.]+,\\d{2})\\s*€\\s*Lordo incl\\. IVA'\n", encoding="utf-8")
+        page, series = tmp / "agent.json", [(f"d{i}", 115.0) for i in range(300)]
+        with mock.patch.object(ga, "DATA", tmp / "data"), mock.patch.object(ga, "http_get", side_effect=fake_get), \
+             mock.patch.object(ga, "ref_spot", return_value=(112.0, "test")), \
+             mock.patch.object(ga, "history", return_value=(series, "test")):
+            for i in range(2):
+                if i:
+                    time.sleep(1.1)   # i giri reali distano minuti: qui basta cambiare il secondo del timestamp
+                ga.main(["--config", str(cfg), "--pages", "--page-json", str(page), "--force"])
+        d = json.loads(page.read_text(encoding="utf-8"))
+        self.assertEqual([q["dealer"] for q in d["quotes"]], ["A", "B"])      # classifica: solo il taglio da 10 g
+        by = {b["id"]: b for b in d["bars"]}
+        self.assertEqual(sorted(by), ["a-10", "d-20"])                         # B e' esaurito: nessuna linea
+        self.assertEqual(len(by["a-10"]["points"]), 2)
+        self.assertEqual(by["d-20"]["grams"], 20)
+        self.assertEqual(by["a-10"]["points"][0][1:], [1191.78, 112.0])       # [ts, prezzo, oro spot]
+        rows = (tmp / "data" / "quotes.csv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(rows[0], ",".join(ga.QUOTE_FIELDS))
+        self.assertEqual(len(rows), 1 + 2 * 3)                                 # 3 prezzi letti per giro (A, B, D)
+
+    def test_bars_from_rows_picks_cheapest_available_per_run(self):
+        mk = lambda ts, prod, price, av="1": {"ts_utc": ts, "dealer": "StoneX", "product": prod, "grams": "10",
+                                              "price": price, "shipping": "0", "spot_eur_g": "112", "available": av}
+        rows = [mk("2026-12-01T10:00:00Z", "X", "1200.00"), mk("2026-12-01T10:00:00Z", "Y", "1190.00"),
+                mk("2026-12-01T10:00:00Z", "Z", "1100.00", "0"), mk("2026-12-02T10:00:00Z", "X", "1210.00")]
+        (s,) = ga.bars_from_rows(rows)
+        self.assertEqual([p[1] for p in s["points"]], [1190.0, 1210.0])
+        self.assertEqual((s["dealer"], s["grams"], s["product"]), ("StoneX", 10.0, "X"))
+
+
+@unittest.skipUnless(shutil.which("node"), "node non disponibile")
+class LingottiCore(unittest.TestCase):
+    def run_js(self, body):
+        html = (ROOT / "docs" / "lingotti.html").read_text(encoding="utf-8")
+        core = re.search(r"// <core>(.*?)// </core>", html, re.S).group(1)
+        res = subprocess.run(["node", "-e", core + "\n" + body], capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return json.loads(res.stdout)
+
+    DATA = """
+    const D=86400,T=1800000000;
+    const lb=[];for(let i=0;i<2000;i++)lb.push([T-(1999-i)*D,3000+i]);           // EUR/oncia
+    const prices={series:[{kind:'lbma',y10:lb}]};
+    const agent={bars:[{id:'orovilla-10',dealer:'Orovilla',grams:10,product:'p',points:[[T-D,1290,110],[T,1289,111]]},
+                       {id:'orovilla-20',dealer:'Orovilla',grams:20,product:'q',points:[[T,2480,111]]}],
+                 history:[{t:new Date((T-D)*1000).toISOString(),spot:110},{t:new Date(T*1000).toISOString(),spot:111}]};
+    """
+
+    def test_two_week_lines_and_scaling(self):
+        out = self.run_js(self.DATA + "const L=buildLines(agent,prices,10,'2S');"
+                          "console.log(JSON.stringify(L.map(l=>[l.id,l.pts.length,l.pts[l.pts.length-1][1]])))")
+        by = {i: (n, v) for i, n, v in out}
+        self.assertEqual(sorted(by), ["lbma", "orovilla-10", "spot"])           # niente linea per il 20 g
+        self.assertAlmostEqual(by["lbma"][1], (3000 + 1999) / 31.1034768 * 10)  # valore dell'oro nel lingotto
+        self.assertEqual(by["lbma"][0], 15)                                      # 14 giorni = 15 punti giornalieri
+        self.assertEqual(by["spot"][1], 1110)                                    # spot 111 EUR/g x 10 g
+        self.assertEqual(by["orovilla-10"], (2, 1289))
+
+    def test_five_years_has_no_spot_and_cuts_history(self):
+        out = self.run_js(self.DATA + "const L=buildLines(agent,prices,20,'5A');"
+                          "console.log(JSON.stringify(L.map(l=>[l.id,l.pts.length])))")
+        self.assertEqual(dict(map(tuple, out)), {"lbma": 1827, "orovilla-20": 1})  # 5 anni = 1826 giorni + 1
+
+    def test_missing_prices_still_returns_dealers(self):
+        out = self.run_js(self.DATA + "console.log(JSON.stringify(buildLines(agent,null,10,'2S').map(l=>l.id)))")
+        self.assertEqual(out, ["spot", "orovilla-10"])
+
+
+class StoneXParsing(unittest.TestCase):
+    """Dal log reale: la regex del prezzo non trovava nulla. Ora si ripiega su JSON-LD/meta e si legge 'esaurito'."""
+    PAGE = ('<html><head><meta property="product:price:amount" content="1169.67"></head><body>'
+            "<h1>10 gr Lingotto</h1><div>1.169,67 €</div>{sold}<h2>Clienti hanno acquistato anche</h2>"
+            "<div>10 gr Altro ESAURITO</div></body></html>")
+    D = {"name": "StoneX", "product": "10 g", "grams": 10, "url": "http://x", "shipping_flat": 29.9,
+         "price_regex": r"([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA", "sold_out_regex": "ESAURITO",
+         "text_until": "Clienti hanno acquistato anche"}
+
+    def quote(self, sold):
+        with mock.patch.object(ga, "http_get", return_value=Resp(self.PAGE.format(sold="<b>ESAURITO</b>" if sold else ""))):
+            return ga.fetch_quote(self.D)
+
+    def test_price_falls_back_to_meta_when_regex_misses(self):
+        q = self.quote(False)
+        self.assertEqual((q.error, q.price), ("", 1169.67))
+
+    def test_sold_out_only_counts_in_the_product_block(self):
+        # "ESAURITO" nei prodotti correlati (dopo il blocco del prodotto) non deve escludere il lingotto
+        self.assertTrue(self.quote(False).available)
+        self.assertFalse(self.quote(True).available)

@@ -61,7 +61,7 @@ class Symbols(unittest.TestCase):
         search = {"quotes": [{"symbol": "IGLN.L"}, {"symbol": "EGLN.DE"}, {"symbol": "SGLN.MI"}]}
 
         def fake_yahoo(sym, rng, interval):
-            return [(1, 1.0)], {"currency": {"IGLN.L": "USD", "EGLN.DE": "EUR", "SGLN.MI": "EUR"}[sym]}
+            return [(1, 1.0), (2, 1.1), (3, 1.2)], {"currency": {"IGLN.L": "USD", "EGLN.DE": "EUR", "SGLN.MI": "EUR"}[sym]}
 
         with mock.patch.object(fp, "get_json", return_value=search), mock.patch.object(fp, "yahoo", fake_yahoo):
             self.assertEqual(fp.resolve("IE00B4ND3602"), "SGLN.MI")  # .MI viene prima di .DE
@@ -95,7 +95,7 @@ class Build(unittest.TestCase):
         return [(ts(2026, 12, d), 3500.0 + d) for d in (10, 11, 12)]
 
     def test_build_collects_errors_without_failing(self):
-        def fake_resolve(isin):
+        def fake_resolve(isin, name=""):
             return {"IE1": "A.MI", "IE2": None}[isin]
 
         def fake_yahoo(sym, rng, interval):
@@ -103,7 +103,7 @@ class Build(unittest.TestCase):
                 raise ValueError("boom")
             if interval == "5m":
                 return [(ts(2026, 12, 12, 9), 10.0), (ts(2026, 12, 12, 9, 5), 10.1)], {"currency": "EUR"}
-            return [(ts(2026, 12, 10, 8), 70.0), (ts(2026, 12, 11, 8), 71.0)], {"currency": "EUR", "gmtoffset": 3600}
+            return [(ts(2026, 8, 1) + i * 86400 + 8 * 3600, 70.0 + i / 10) for i in range(130)], {"currency": "EUR", "gmtoffset": 3600}
 
         with mock.patch.object(fp, "MIN_HISTORY", 2), mock.patch.object(fp, "lbma", self.fake), \
              mock.patch.object(fp, "resolve", fake_resolve), \
@@ -178,3 +178,37 @@ class PageCore(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealWorldFixes(unittest.TestCase):
+    """Correzioni nate dal log reale di GitHub Actions."""
+
+    def test_resolve_skips_eur_symbols_without_prices_and_tries_the_name(self):
+        def fake_get(url, params=None, **kw):
+            q = params["q"]
+            return {"quotes": [{"symbol": "EMPTY.MI"}]} if q == "IE00X" else {"quotes": [{"symbol": "GOOD.DE"}]}
+
+        def fake_yahoo(sym, rng, interval):
+            pts = [] if sym == "EMPTY.MI" else [(1, 1.0), (2, 1.0), (3, 1.0)]
+            return pts, {"currency": "EUR"}
+
+        with mock.patch.object(fp, "get_json", side_effect=fake_get), mock.patch.object(fp, "yahoo", fake_yahoo):
+            self.assertEqual(fp.resolve("IE00X", "Invesco Physical Gold (IE00X)"), "GOOD.DE")
+
+    def test_etc_with_too_few_days_is_an_error_not_an_empty_series(self):
+        cfg = {"etc": [{"id": "a", "name": "A", "isin": "I", "symbol": "A.MI"}]}
+        few = [(ts(2026, 12, 10, 8), 70.0), (ts(2026, 12, 11, 8), 71.0)]
+        with mock.patch.object(fp, "gold_daily", return_value=([[1, 2.0], [2, 3.0]], "Yahoo oro/cambio", ["LBMA: HTTPError: 403"])), \
+             mock.patch.object(fp, "yahoo", return_value=(few, {"currency": "EUR"})), \
+             mock.patch.object(fp, "spot_intraday", return_value=[]), mock.patch.object(fp, "lbma_fix_today", return_value={}):
+            data = fp.build(cfg)
+        self.assertEqual([s["id"] for s in data["series"]], ["lbma"])
+        self.assertIn("solo 2 giorni", data["errors"][0])
+        self.assertEqual(data["notes"], ["LBMA: HTTPError: 403"])
+
+    def test_gold_series_is_named_after_its_real_source(self):
+        for src, name, short in [("LBMA", "Lingotto LBMA (€/oncia)", "LBMA"), ("Yahoo oro/cambio", "Oro, future in euro (€/oncia)", "Oro")]:
+            with mock.patch.object(fp, "gold_daily", return_value=([[1, 2.0], [2, 3.0]], src, [])), \
+                 mock.patch.object(fp, "spot_intraday", return_value=[]), mock.patch.object(fp, "lbma_fix_today", return_value={}):
+                s = fp.build({})["series"][0]
+            self.assertEqual((s["name"], s["short"], s["source"]), (name, short, src))

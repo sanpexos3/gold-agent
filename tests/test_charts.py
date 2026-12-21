@@ -20,7 +20,7 @@ T = lambda d, h=16: int(datetime(2026, 12, d, h, tzinfo=timezone.utc).timestamp(
 
 def prices(n=1830):
     base = (NOW // DAY) * DAY
-    return {"series": [{"kind": "lbma", "y10": [[base - (n - 1 - i) * DAY, 3000.0 + i] for i in range(n)]}]}
+    return {"series": [{"kind": "lbma", "source": "LBMA", "y10": [[base - (n - 1 - i) * DAY, 3000.0 + i] for i in range(n)]}]}
 
 
 AGENT = {"bars": [{"dealer": "Orovilla", "grams": 10, "points": [[T(d), 1290.0 + d, 111.0] for d in (17, 18, 19)]},
@@ -49,12 +49,14 @@ class Ticks(unittest.TestCase):
 
 
 class Svg(unittest.TestCase):
-    def test_week_chart_series_and_window(self):
-        svg = ch.week_chart(prices(), AGENT, NOW)
+    def test_two_weeks_chart_series_and_window(self):
+        svg = ch.two_weeks_chart(prices(), AGENT, NOW)
         parse(svg)                                                   # XML valido
         self.assertIn("Orovilla 10 g", svg)
         self.assertIn("Orovilla 20 g", svg)
-        self.assertNotIn("Italpreziosi", svg)                        # il suo unico punto e' fuori dalla settimana
+        self.assertNotIn("Italpreziosi", svg)                        # il suo unico punto (1 dicembre) e' fuori dalle 2 settimane
+        self.assertIn("Ultime 2 settimane", svg)
+        self.assertIn("Oro (fixing LBMA) e spot", svg)
         self.assertEqual(len(lines(svg)), 2)                         # oro e Orovilla 10 g (il 20 g ha un solo punto: puntino)
         self.assertIn("<circle", svg)
         self.assertIn('stroke-dasharray="5 3"', svg)                 # il 20 g e' tratteggiato
@@ -71,7 +73,7 @@ class Svg(unittest.TestCase):
         self.assertIn("Dati non disponibili", svg)
         self.assertIn("Storico dell&apos;oro non disponibile", svg.replace("'", "&apos;"))
         parse(svg)
-        parse(ch.week_chart(None, None, NOW))
+        parse(ch.two_weeks_chart(None, None, NOW))
 
     def test_title_is_escaped(self):
         parse(ch.chart_svg("A & B <x>", [], 0, 1, []))
@@ -85,12 +87,12 @@ class GoldChain(unittest.TestCase):
         with mock.patch.object(fp, "lbma", side_effect=ConnectionError("403")), \
              mock.patch.object(fp, "yahoo", side_effect=ValueError("429")), \
              mock.patch.object(fp, "_src_stooq", return_value=self.days(400)), \
-             mock.patch.object(fp, "SOURCES", (("LBMA", fp._src_lbma), ("Yahoo XAUEUR", fp._src_yahoo_eur),
+             mock.patch.object(fp, "SOURCES", (("LBMA", fp._src_lbma), ("Yahoo oro/cambio", fp._src_yahoo_futures),
                                                ("Stooq", fp._src_stooq))):
             pts, src, notes = fp.gold_daily()
         self.assertEqual(src, "Stooq")
         self.assertEqual(len(pts), 400)
-        self.assertEqual([n.split(":")[0] for n in notes], ["LBMA", "Yahoo XAUEUR"])
+        self.assertEqual([n.split(":")[0] for n in notes], ["LBMA", "Yahoo oro/cambio"])
         self.assertIn("ConnectionError", notes[0])
 
     def test_short_series_is_rejected_and_all_fail_gives_empty(self):

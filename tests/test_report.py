@@ -52,7 +52,7 @@ class Render(unittest.TestCase):
         for needle in ["## Agente: ASPETTA · 10 g", "- costo totale +7,5% sull'oro", "Ultimo segnale di acquisto: 2026-12-10",
                        "Oro 112,9 €/g", "24% sotto il massimo", "StoneX · 10 g Perth", "1.213,60 €", "+7,5%",
                        "(spedizione da verificare) (non disponibile)", "Non letti: Intercoins 10 g (x).",
-                       "## Lingotto LBMA contro ETC", "| Periodo | LBMA | iShares |", "Scarto rispetto all'LBMA",
+                       "## Oro contro ETC", "| Periodo | LBMA | iShares |", "Scarto rispetto all'LBMA",
                        "### Ultimi 15 giorni", "Serie non lette: Amundi", "Non è una previsione"]:
             self.assertIn(needle, md)
         self.assertNotIn("non aggiornati", md)
@@ -108,9 +108,9 @@ class ChartsInReport(unittest.TestCase):
         self.assertEqual(rc, 0)
         md = (tmp / "ORO.md").read_text(encoding="utf-8")
         self.assertIn("## Grafici", md)
-        self.assertIn("![Ultima settimana: oro e lingotti](grafici/ultima-settimana.svg)", md)
+        self.assertIn("![Ultime 2 settimane: oro e lingotti](grafici/ultime-2-settimane.svg)", md)
         self.assertIn("![Ultimi 5 anni: oro e lingotti](grafici/ultimi-5-anni.svg)", md)
-        for n in ("ultima-settimana.svg", "ultimi-5-anni.svg"):
+        for n in ("ultime-2-settimane.svg", "ultimi-5-anni.svg"):
             self.assertEqual(ET.parse(tmp / "grafici" / n).getroot().tag, "{http://www.w3.org/2000/svg}svg")
 
     def test_missing_prices_explains_why(self):
