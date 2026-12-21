@@ -141,11 +141,14 @@ def fetch_quote(d: dict) -> Quote:
         else:
             html = http_get(d["url"]).text
             text = html_text(html)
-            if d.get("price_regex"):
-                m = re.search(d["price_regex"], text)
-                q.price = parse_eur(m.group(1)) if m else None
-            else:
+            main = text.split(d["text_until"])[0] if d.get("text_until") else text   # niente prodotti correlati
+            m = re.search(d["price_regex"], main) if d.get("price_regex") else None
+            if m:
+                q.price = parse_eur(m.group(1))
+            else:                                                                  # ripiego: JSON-LD / meta tag
                 q.price, q.available = generic_price(html)
+            if d.get("sold_out_regex") and re.search(d["sold_out_regex"], main):
+                q.available = False
             if q.price is None:
                 raise ValueError("prezzo non trovato (la pagina e' cambiata?)")
             if d.get("premium_regex") and (m := re.search(d["premium_regex"], text)):
@@ -153,7 +156,7 @@ def fetch_quote(d: dict) -> Quote:
             bb = d.get("buyback_regex", r"Riacquisto\D{0,60}?([\d.]+,\d{2})\s*€")
             if bb and (m := re.search(bb, text)):
                 q.buyback = parse_eur(m.group(1))
-            if d.get("in_stock_regex") and not re.search(d["in_stock_regex"], text):
+            if d.get("in_stock_regex") and not re.search(d["in_stock_regex"], main):
                 q.available = False
         free_above = d.get("shipping_free_above")
         flat = float(d.get("shipping_flat", 0))

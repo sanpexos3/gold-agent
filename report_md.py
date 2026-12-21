@@ -51,7 +51,7 @@ def iso_day(ts):
 
 
 def label(s):
-    return "LBMA" if s.get("kind") == "lbma" else s["name"].split()[0]
+    return s.get("short") or ("LBMA" if s.get("kind") == "lbma" else s["name"].split()[0])
 
 
 def age_hours(stamp, now):
@@ -169,8 +169,11 @@ def render(prices, agent, now, status=None, images=()):
         out += bars_section(agent)
 
     if prices and prices.get("series"):
-        series = prices["series"]
-        out += ["", "## Lingotto LBMA contro ETC", "", "Variazione nel periodo, calcolata nell'intervallo comune alle serie.", ""]
+        series = [s for s in prices["series"] if s.get("kind") == "lbma" or len(s.get("y10", [])) > 1]   # niente colonne vuote
+        lbs = next((s for s in series if s.get("kind") == "lbma"), None)
+        out += ["", "## Oro contro ETC", "",
+                "Variazione nel periodo, calcolata nell'intervallo comune alle serie."
+                + (f" Oro = {lbs['name'].split(' (')[0].lower()}." if lbs else ""), ""]
         head = ["Periodo"] + [label(s) for s in series]
         perf = [(n, performance(series, k, d)) for n, k, d in PERIODS]
         out.append(table(head, [[n] + [pct(p.get(s["id"])) for s in series] for n, p in perf]))
@@ -184,15 +187,15 @@ def render(prices, agent, now, status=None, images=()):
             out.append(table(["Periodo"] + [label(s) for s in etcs], rows))
         lb = next((s for s in series if s.get("kind") == "lbma"), None)
         if lb and len(lb["y10"]) > 1:
-            out += ["", "### Ultimi 15 giorni", "", "Fixing LBMA PM in €/g e chiusura degli ETC in euro.", ""]
+            out += ["", "### Ultimi 15 giorni", "", "Oro in €/g (" + lb["name"].split(" (")[0].lower() + ") e chiusura degli ETC in euro.", ""]
             maps = {s["id"]: dict((p[0], p[1]) for p in s["y10"]) for s in etcs}
             rows = [[day(t), num(v / OZ, 2)] + [num(maps[s["id"]][t], 2) if t in maps[s["id"]] else "–" for s in etcs]
                     for t, v in reversed(lb["y10"][-15:])]
-            out.append(table(["Data", "LBMA €/g"] + [label(s) for s in etcs], rows))
+            out.append(table(["Data", label(lb) + " €/g"] + [label(s) for s in etcs], rows))
         if prices.get("errors"):
             out += ["", "Serie non lette: " + "; ".join(prices["errors"]) + "."]
     else:
-        out += ["", "## Lingotto LBMA contro ETC", "", "Dati non disponibili."]
+        out += ["", "## Oro contro ETC", "", "Dati non disponibili."]
     out += ["", "---", "Fonti: LBMA (fixing PM in euro), Yahoo Finance (quotazioni ritardate), prezzi dei rivenditori letti dall'agente. "
             "Generato da GitHub Actions."]
     return "\n".join(out) + "\n"
@@ -238,7 +241,7 @@ def main(argv=None) -> int:
     cdir = Path(args.charts_dir)
     cdir.mkdir(parents=True, exist_ok=True)
     now_ts = int(now.timestamp())
-    files = [("ultima-settimana.svg", "Ultima settimana: oro e lingotti", charts.week_chart),
+    files = [("ultime-2-settimane.svg", "Ultime 2 settimane: oro e lingotti", charts.two_weeks_chart),
              ("ultimi-5-anni.svg", "Ultimi 5 anni: oro e lingotti", charts.five_year_chart)]
     images = []
     for name, alt, fn in files:

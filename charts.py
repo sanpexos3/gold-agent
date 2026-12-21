@@ -2,8 +2,8 @@
 charts.py - grafici SVG senza dipendenze, da incorporare in ORO.md (GitHub li mostra anche da telefono).
 
 Due grafici, in euro al grammo cosi' oro e lingotti da 10 g e 20 g stanno sulla stessa scala:
-  - ultima settimana: oro (fixing LBMA e spot letti dall'agente) e prezzi dei rivenditori;
-  - ultimi 5 anni: oro (fixing LBMA) e i prezzi dei rivenditori dal primo giorno registrato.
+  - ultime 2 settimane: oro (storico e spot letti dall'agente) e prezzi dei rivenditori;
+  - ultimi 5 anni: oro e i prezzi dei rivenditori dal primo giorno registrato.
 """
 from __future__ import annotations
 
@@ -103,6 +103,13 @@ def gold_points(prices):
     return [(t, v / OZ) for t, v in (lb or {}).get("y10", [])]
 
 
+def gold_name(prices):
+    """Nome dell'oro secondo la fonte realmente usata (il fixing LBMA puo' rispondere 403)."""
+    lb = next((s for s in (prices or {}).get("series", []) if s.get("kind") == "lbma"), None)
+    return {"LBMA": "Oro (fixing LBMA)", "DBnomics": "Oro (fixing LBMA)", "Yahoo oro/cambio": "Oro (future in euro)",
+            "Stooq": "Oro (spot in euro)"}.get((lb or {}).get("source"), "Oro")
+
+
 def dealer_series(agent, start, end):
     out, extra = [], 0
     for b in sorted((agent or {}).get("bars", []), key=lambda b: (b["dealer"], b["grams"])):
@@ -117,26 +124,26 @@ def dealer_series(agent, start, end):
     return out
 
 
-def week_chart(prices, agent, now_ts):
-    start = now_ts - 7 * DAY
-    gold = [(t + 15 * 3600, v) for t, v in gold_points(prices) if start <= t + 15 * 3600 <= now_ts]   # fixing PM ~15:00 UTC
+def two_weeks_chart(prices, agent, now_ts):
+    start = now_ts - 14 * DAY
+    gold = [(t + 15 * 3600, v) for t, v in gold_points(prices) if start <= t + 15 * 3600 <= now_ts]   # chiusura ~15:00 UTC
     for h in (agent or {}).get("history", []):
         if h.get("spot"):
             t = ts_of(h["t"])
             if start <= t <= now_ts:
                 gold.append((t, h["spot"]))
-    series = [{"name": "Oro (fixing LBMA e spot)", "color": GOLD, "points": sorted(gold), "markers": True}]
+    series = [{"name": gold_name(prices) + " e spot", "color": GOLD, "points": sorted(gold), "markers": True}]
     series += dealer_series(agent, start, now_ts)
     d0 = (start // DAY + 1) * DAY
-    ticks = [(d0 + i * DAY, datetime.fromtimestamp(d0 + i * DAY, timezone.utc).strftime("%d/%m")) for i in range(7)]
+    ticks = [(d0 + i * DAY, datetime.fromtimestamp(d0 + i * DAY, timezone.utc).strftime("%d/%m")) for i in range(0, 14, 2)]
     note = "Euro al grammo; i lingotti includono il premio del rivenditore (spedizione esclusa)."
-    return chart_svg("Ultima settimana: oro e lingotti", series, start, now_ts, ticks, note)
+    return chart_svg("Ultime 2 settimane: oro e lingotti", series, start, now_ts, ticks, note)
 
 
 def five_year_chart(prices, agent, now_ts):
     start = now_ts - 1826 * DAY
     gold = [(t, v) for t, v in gold_points(prices) if start <= t <= now_ts]
-    series = [{"name": "Oro (fixing LBMA)", "color": GOLD, "points": gold}]
+    series = [{"name": gold_name(prices), "color": GOLD, "points": gold}]
     dealers = dealer_series(agent, start, now_ts)
     for d in dealers:
         d["dots"], d["dash"] = True, False

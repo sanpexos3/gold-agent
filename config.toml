@@ -30,7 +30,8 @@ shipping_flat = 29.90          # spedizione assicurata in Italia (dic 2026)
 shipping_free_above = 5000
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
-in_stock_regex = 'Disponibilità:\s*[1-9]'
+sold_out_regex = 'ESAURITO'
+text_until = "Clienti hanno acquistato anche"
 
 [[dealers]]
 name = "StoneX"
@@ -41,7 +42,8 @@ shipping_flat = 29.90
 shipping_free_above = 5000
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
-in_stock_regex = 'Disponibilità:\s*[1-9]'
+sold_out_regex = 'ESAURITO'
+text_until = "Clienti hanno acquistato anche"
 
 [[dealers]]
 name = "StoneX"
@@ -52,7 +54,8 @@ shipping_flat = 29.90
 shipping_free_above = 5000
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
-in_stock_regex = 'Disponibilità:\s*[1-9]'
+sold_out_regex = 'ESAURITO'
+text_until = "Clienti hanno acquistato anche"
 
 [[dealers]]
 name = "StoneX"
@@ -63,7 +66,8 @@ shipping_flat = 29.90
 shipping_free_above = 5000
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
-in_stock_regex = 'Disponibilità:\s*[1-9]'
+sold_out_regex = 'ESAURITO'
+text_until = "Clienti hanno acquistato anche"
 
 [[dealers]]
 name = "Italpreziosi"
@@ -142,6 +146,7 @@ ter = 0.12
 id = "xetra"
 name = "Xetra-Gold (DE000A0S9GB0)"
 isin = "DE000A0S9GB0"
+symbol = "4GLD.DE"           # da verificare su Yahoo Finance
 
 [[etc]]
 id = "amundi"

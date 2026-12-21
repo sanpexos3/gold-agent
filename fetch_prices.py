@@ -80,31 +80,32 @@ def to_day(pts, meta):
     return sorted(out.items())
 
 
-def resolve(isin: str):
-    """Simbolo Yahoo quotato in EUR per un ISIN, oppure None."""
-    j = get_json("https://query2.finance.yahoo.com/v1/finance/search",
-                 {"q": isin, "quotesCount": 10, "newsCount": 0})
-    cands = [q["symbol"] for q in j.get("quotes", []) if q.get("symbol")]
-    cands.sort(key=lambda s: next((i for i, p in enumerate(PREFER) if s.endswith(p)), 99))
-    for s in cands:
+def resolve(isin: str, name: str = ""):
+    """Simbolo Yahoo quotato in EUR e con prezzi veri per un ISIN (poi per nome), oppure None."""
+    seen = set()
+    for q in (isin, name.split(" (")[0]):
+        if not q:
+            continue
         try:
-            _, meta = yahoo(s, "5d", "1d")
-            if meta.get("currency") == "EUR":
-                return s
+            j = get_json("https://query2.finance.yahoo.com/v1/finance/search", {"q": q, "quotesCount": 10, "newsCount": 0})
         except Exception:
             continue
+        cands = [x["symbol"] for x in j.get("quotes", []) if x.get("symbol") and x["symbol"] not in seen]
+        cands.sort(key=lambda s: next((i for i, p in enumerate(PREFER) if s.endswith(p)), 99))
+        for s in cands:
+            seen.add(s)
+            try:
+                pts, meta = yahoo(s, "5d", "1d")
+                if meta.get("currency") == "EUR" and len(pts) >= 3:
+                    return s
+            except Exception:
+                continue
     return None
 
 
 def spot_intraday():
     """Oro spot in EUR/oncia, barre da 5 minuti dell'ultima sessione."""
-    try:
-        pts, _ = yahoo("XAUEUR=X", "1d", "5m")
-        if len(pts) > 5:
-            return pts
-    except Exception:
-        pass
-    gold, _ = yahoo("GC=F", "1d", "5m")          # ripiego: future in USD / cambio EUR/USD
+    gold, _ = yahoo("GC=F", "1d", "5m")          # future in USD / cambio EUR/USD
     fx, _ = yahoo("EURUSD=X", "1d", "5m")
     fxm, last, out = dict(fx), None, []
     for t, g in gold:
@@ -138,11 +139,6 @@ def _src_lbma():
     return lbma("pm")[-2700:]
 
 
-def _src_yahoo_eur():
-    pts, meta = yahoo("XAUEUR=X", "10y", "1d")
-    return to_day(pts, meta)
-
-
 def _src_yahoo_futures():
     g, gm = yahoo("GC=F", "10y", "1d")
     f, fm = yahoo("EURUSD=X", "10y", "1d")
@@ -171,8 +167,11 @@ def _src_dbnomics():
     return [(_ts_day(p), float(v)) for p, v in zip(doc["period"], doc["value"]) if isinstance(v, (int, float))]
 
 
-SOURCES = (("LBMA", _src_lbma), ("Yahoo XAUEUR", _src_yahoo_eur), ("Yahoo oro/cambio", _src_yahoo_futures),
-           ("Stooq", _src_stooq), ("DBnomics", _src_dbnomics))
+SOURCES = (("LBMA", _src_lbma), ("Yahoo oro/cambio", _src_yahoo_futures), ("Stooq", _src_stooq),
+           ("DBnomics", _src_dbnomics))
+# nome mostrato nei grafici: dice la fonte vera (il fixing LBMA risponde 403 dai server di GitHub)
+GOLD_NAMES = {"LBMA": ("Lingotto LBMA (€/oncia)", "LBMA"), "DBnomics": ("Lingotto LBMA via DBnomics (€/oncia)", "LBMA"),
+              "Yahoo oro/cambio": ("Oro, future in euro (€/oncia)", "Oro"), "Stooq": ("Oro spot in euro (€/oncia)", "Oro")}
 
 
 def gold_daily():
@@ -203,7 +202,8 @@ def build(cfg: dict) -> dict:
     series, errors = [], []
     pts, src, notes = gold_daily()
     if pts:
-        series.append({"id": "lbma", "name": "Lingotto LBMA (€/oncia)", "kind": "lbma", "unit": "€/oz", "source": src,
+        gname, short = GOLD_NAMES.get(src, (f"Oro ({src}, €/oncia)", "Oro"))
+        series.append({"id": "lbma", "name": gname, "short": short, "kind": "lbma", "unit": "€/oz", "source": src,
                        "d1_note": "Intraday: oro spot. L’LBMA pubblica solo due fixing al giorno.",
                        "y10": pts[-2700:], "d1": []})
         try:
@@ -214,10 +214,12 @@ def build(cfg: dict) -> dict:
         errors.append("Storico dell'oro: nessuna fonte ha risposto")
     for e in cfg.get("etc", []):
         try:
-            sym = e.get("symbol") or resolve(e["isin"])
+            sym = e.get("symbol") or resolve(e["isin"], e.get("name", ""))
             if not sym:
                 raise ValueError("simbolo in euro non trovato: scrivilo in config.toml")
             d, meta = yahoo(sym, "10y", "1d")
+            if len(to_day(d, meta)) < 100:
+                raise ValueError(f"{sym}: solo {len(to_day(d, meta))} giorni di prezzi")
             try:
                 d1, _ = yahoo(sym, "1d", "5m")
             except Exception:
