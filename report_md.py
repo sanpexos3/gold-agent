@@ -61,8 +61,13 @@ def age_hours(stamp, now):
         return None
 
 
-def performance(series, key, days):
-    """Come la pagina web: intervallo comune alle serie, variazione % dal primo punto comune."""
+GOLD_SOURCE = {"LBMA": "fixing LBMA PM in euro", "DBnomics": "fixing LBMA PM in euro (via DBnomics)",
+               "Yahoo oro/cambio": "future sull'oro in euro (Yahoo Finance)", "Stooq": "oro spot in euro (Stooq)"}
+
+
+def performance(series, key, days, window=False):
+    """Come la pagina web: intervallo comune alle serie, variazione % dal primo punto comune.
+    Con window=True ritorna anche (inizio, fine) della finestra comune."""
     arrs = []
     for s in series:
         a = s.get(key) or []
@@ -72,14 +77,14 @@ def performance(series, key, days):
         if len(a) > 1:
             arrs.append((s, a))
     if not arrs:
-        return {}
+        return ({}, None, None) if window else {}
     start, end = max(a[0][0] for _, a in arrs), min(a[-1][0] for _, a in arrs)
     out = {}
     for s, a in arrs:
         a = [p for p in a if start <= p[0] <= end]
         if len(a) > 1:
             out[s["id"]] = (a[-1][1] / a[0][1] - 1) * 100
-    return out
+    return (out, start, end) if window else out
 
 
 def table(head, rows, align=None):
@@ -163,6 +168,11 @@ def render(prices, agent, now, status=None, images=()):
             out.append(table(["#", "Rivenditore", "Totale", "Sull'oro", "Perdita imm."], rows, ["---:", "---", "---:", "---:", "---:"]))
         else:
             out.append("Nessun prezzo letto.")
+        rt = [q for q in agent["quotes"] if q.get("loss_pct") is not None and q["available"]]
+        if rt:
+            b = min(rt, key=lambda q: q["loss_pct"])
+            out += ["", f"Minore perdita tra acquisto e rivendita: {b['dealer']} · {b['product']}, {pct(b['loss_pct'], False)} "
+                        "(riacquisto indicato dal sito; include la spedizione pagata all'acquisto, non quella per rispedire il lingotto)."]
         if agent["errors"]:
             out += ["", "Non letti: " + "; ".join(
                 f"{e['dealer']} {e['product']}" + (f" ({e['error'][:80]})" if e.get("error") else "") for e in agent["errors"]) + "."]
@@ -173,21 +183,39 @@ def render(prices, agent, now, status=None, images=()):
         lbs = next((s for s in series if s.get("kind") == "lbma"), None)
         out += ["", "## Oro contro ETC", "",
                 "Variazione nel periodo, calcolata nell'intervallo comune alle serie."
-                + (f" Oro = {lbs['name'].split(' (')[0].lower()}." if lbs else ""), ""]
+                + (f" Oro = {GOLD_SOURCE.get(lbs.get('source')) or lbs['name'].split(' (')[0].lower()}." if lbs else ""), ""]
         head = ["Periodo"] + [label(s) for s in series]
-        perf = [(n, performance(series, k, d)) for n, k, d in PERIODS]
+        lastt = max((s["y10"][-1][0] for s in series if s.get("y10")), default=0)
+        perf, seen = [], set()
+        for n, k, d in PERIODS:
+            p, start, _ = performance(series, k, d, window=True)
+            if not p:
+                continue                                                     # niente righe vuote (es. 1 giorno di domenica)
+            if k == "y10" and start in seen:
+                continue                                                     # stessa finestra di un periodo piu' corto: sarebbe un doppione
+            seen.add(start)
+            asked = lastt - (d or 3650) * 86400
+            late = k == "y10" and start is not None and start - asked > 14 * 86400   # una serie parte piu' tardi del periodo
+            perf.append((n + (f" (dal {datetime.fromtimestamp(start, timezone.utc).strftime('%m/%Y')})" if late else ""), p))
         out.append(table(head, [[n] + [pct(p.get(s["id"])) for s in series] for n, p in perf]))
+        firsts = ", ".join(f"{label(s)} dal {datetime.fromtimestamp(s['y10'][0][0], timezone.utc).strftime('%m/%Y')}"
+                           for s in series if s.get("y10"))
+        out += ["", f"Dati disponibili: {firsts}. Se un periodo mostra «dal mm/aaaa», la serie più giovane limita il confronto."]
         etcs = [s for s in series if s.get("kind") != "lbma"]
-        if etcs and any(s.get("kind") == "lbma" for s in series):
-            out += ["", "Scarto rispetto all'LBMA, in punti percentuali (il costo di tenere l'ETC):", ""]
+        if etcs and lbs:
+            out += ["", "Scarto rispetto all'oro, in punti percentuali:", ""]
             rows = []
             for n, p in perf:
                 base = p.get("lbma")
                 rows.append([n] + [(num(p[s["id"]] - base, 1, True) if base is not None and s["id"] in p else "–") for s in etcs])
             out.append(table(["Periodo"] + [label(s) for s in etcs], rows))
+            if lbs.get("source") in ("Yahoo oro/cambio", "Stooq"):
+                out += ["", "Attenzione: l'oro qui è " + GOLD_SOURCE[lbs["source"]] + ", non il fixing LBMA. Su periodi brevi lo scarto "
+                        "dipende da orari di chiusura e cambio di contratto, non dai costi dell'ETC (il TER è circa 0,1% l'anno): "
+                        "contano solo gli scarti su più anni."]
         lb = next((s for s in series if s.get("kind") == "lbma"), None)
         if lb and len(lb["y10"]) > 1:
-            out += ["", "### Ultimi 15 giorni", "", "Oro in €/g (" + lb["name"].split(" (")[0].lower() + ") e chiusura degli ETC in euro.", ""]
+            out += ["", "### Ultimi 15 giorni", "", "Oro in €/g: " + (GOLD_SOURCE.get(lb.get("source")) or lb["name"].split(" (")[0].lower()) + ". ETC: chiusura in euro.", ""]
             maps = {s["id"]: dict((p[0], p[1]) for p in s["y10"]) for s in etcs}
             rows = [[day(t), num(v / OZ, 2)] + [num(maps[s["id"]][t], 2) if t in maps[s["id"]] else "–" for s in etcs]
                     for t, v in reversed(lb["y10"][-15:])]
@@ -196,8 +224,9 @@ def render(prices, agent, now, status=None, images=()):
             out += ["", "Serie non lette: " + "; ".join(prices["errors"]) + "."]
     else:
         out += ["", "## Oro contro ETC", "", "Dati non disponibili."]
-    out += ["", "---", "Fonti: LBMA (fixing PM in euro), Yahoo Finance (quotazioni ritardate), prezzi dei rivenditori letti dall'agente. "
-            "Generato da GitHub Actions."]
+    src = next((s.get("source") for s in (prices or {}).get("series", []) if s.get("kind") == "lbma"), None)
+    out += ["", "---", f"Fonti: oro = {GOLD_SOURCE.get(src, 'n/d')}; ETC = Yahoo Finance (quotazioni ritardate); "
+            "prezzi dei rivenditori letti dall'agente. Generato da GitHub Actions."]
     return "\n".join(out) + "\n"
 
 

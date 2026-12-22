@@ -70,6 +70,18 @@ sold_out_regex = 'ESAURITO'
 text_until = "Clienti hanno acquistato anche"
 
 [[dealers]]
+name = "StoneX"
+product = "20 g Argor-Heraeus"
+url = "https://stonexbullion.com/it/lingotti-oro/20g/20-gr-lingotto-d-oro-argor-heraeus/"   # indirizzo da verificare
+grams = 20
+shipping_flat = 29.90
+shipping_free_above = 5000
+price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
+premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
+sold_out_regex = 'ESAURITO'
+text_until = "Clienti hanno acquistato anche"
+
+[[dealers]]
 name = "Italpreziosi"
 product = "10 g"
 url = "https://shop.italpreziosi.it/en/investment/bars/gold/lingotto-oro-10gr/"
