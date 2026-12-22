@@ -96,7 +96,7 @@ class Build(unittest.TestCase):
 
     def test_build_collects_errors_without_failing(self):
         def fake_resolve(isin, name=""):
-            return {"IE1": "A.MI", "IE2": None}[isin]
+            return {"IE1": ["A.MI"], "IE2": []}[isin]
 
         def fake_yahoo(sym, rng, interval):
             if sym == "C.MI":
@@ -106,7 +106,7 @@ class Build(unittest.TestCase):
             return [(ts(2026, 8, 1) + i * 86400 + 8 * 3600, 70.0 + i / 10) for i in range(130)], {"currency": "EUR", "gmtoffset": 3600}
 
         with mock.patch.object(fp, "MIN_HISTORY", 2), mock.patch.object(fp, "lbma", self.fake), \
-             mock.patch.object(fp, "resolve", fake_resolve), \
+             mock.patch.object(fp, "resolve_all", fake_resolve), \
              mock.patch.object(fp, "yahoo", fake_yahoo), mock.patch.object(fp, "spot_intraday",
                                                                          return_value=[(1, 3500.0), (2, 3501.0)]):
             data = fp.build(self.CFG)
@@ -212,3 +212,31 @@ class RealWorldFixes(unittest.TestCase):
                  mock.patch.object(fp, "spot_intraday", return_value=[]), mock.patch.object(fp, "lbma_fix_today", return_value={}):
                 s = fp.build({})["series"][0]
             self.assertEqual((s["name"], s["short"], s["source"]), (name, short, src))
+
+
+class SymbolCandidates(unittest.TestCase):
+    """Dal log del 22/12: iShares passava da 1.383 giorni a 'solo 13 giorni' perche' si fermava al primo simbolo."""
+    CFG = {"etc": [{"id": "ish", "name": "iShares Physical Gold (IE00)", "isin": "IE00"}]}
+
+    def run_build(self, history):
+        def fake_yahoo(sym, rng, interval):
+            if interval == "5m":
+                return [], {}
+            n = history[sym]
+            return [(ts(2026, 1, 1, 8) + i * 86400, 60.0 + i / 50) for i in range(n)], {"currency": "EUR", "gmtoffset": 3600}
+        with mock.patch.object(fp, "gold_daily", return_value=([[1, 2.0], [2, 3.0]], "LBMA", [])), \
+             mock.patch.object(fp, "resolve_all", return_value=list(history)), mock.patch.object(fp, "yahoo", fake_yahoo), \
+             mock.patch.object(fp, "spot_intraday", return_value=[]), mock.patch.object(fp, "lbma_fix_today", return_value={}):
+            return fp.build(self.CFG)
+
+    def test_skips_young_listing_and_takes_the_next_symbol(self):
+        data = self.run_build({"SGLN.MI": 13, "EGLN.DE": 500})
+        etc = [s for s in data["series"] if s["id"] == "ish"][0]
+        self.assertEqual((etc["symbol"], len(etc["y10"])), ("EGLN.DE", 500))
+        self.assertEqual(data["errors"], [])
+
+    def test_error_lists_every_symbol_tried(self):
+        data = self.run_build({"SGLN.MI": 13, "EGLN.DE": 40})
+        self.assertEqual([s["id"] for s in data["series"]], ["lbma"])
+        self.assertIn("SGLN.MI: solo 13 giorni", data["errors"][0])
+        self.assertIn("EGLN.DE: solo 40 giorni", data["errors"][0])

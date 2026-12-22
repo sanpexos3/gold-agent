@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -161,7 +162,7 @@ class BarsRecording(unittest.TestCase):
         self.assertEqual(sorted(by), ["a-10", "d-20"])                         # B e' esaurito: nessuna linea
         self.assertEqual(len(by["a-10"]["points"]), 2)
         self.assertEqual(by["d-20"]["grams"], 20)
-        self.assertEqual(by["a-10"]["points"][0][1:], [1191.78, 112.0])       # [ts, prezzo, oro spot]
+        self.assertEqual(by["a-10"]["points"][0][1:], [1191.78, 112.0, 29.9, 1150.1])   # [ts, prezzo, oro spot, spedizione, riacquisto]
         rows = (tmp / "data" / "quotes.csv").read_text(encoding="utf-8").splitlines()
         self.assertEqual(rows[0], ",".join(ga.QUOTE_FIELDS))
         self.assertEqual(len(rows), 1 + 2 * 3)                                 # 3 prezzi letti per giro (A, B, D)
@@ -235,3 +236,34 @@ class StoneXParsing(unittest.TestCase):
         # "ESAURITO" nei prodotti correlati (dopo il blocco del prodotto) non deve escludere il lingotto
         self.assertTrue(self.quote(False).available)
         self.assertFalse(self.quote(True).available)
+
+
+class BuybackRecording(unittest.TestCase):
+    def test_old_quotes_csv_is_migrated_and_buyback_kept(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "data").mkdir()
+        old = "ts_utc,dealer,product,grams,price,shipping,spot_eur_g,available\n2026-12-19T10:00:00Z,Orovilla,10 g,10,1289.96,0.00,109.9,1\n"
+        (tmp / "data" / "quotes.csv").write_text(old, encoding="utf-8")
+        with mock.patch.object(ga, "DATA", tmp / "data"):
+            ga.append_quotes([{"ts_utc": "2026-12-22T10:00:00Z", "dealer": "StoneX", "product": "20 g", "grams": "20", "price": "2223.22",
+                               "shipping": "29.90", "spot_eur_g": "107.8", "available": "1", "buyback": "2080.00"}])
+            rows = ga.read_quotes()
+        self.assertEqual(open(tmp / "data" / "quotes.csv", encoding="utf-8").readline().strip(), ",".join(ga.QUOTE_FIELDS))
+        self.assertEqual([(r["dealer"], r["buyback"]) for r in rows], [("Orovilla", ""), ("StoneX", "2080.00")])
+        (a, b) = ga.bars_from_rows(rows)
+        self.assertEqual(a["points"][0][3:], [0.0, None])                      # vecchia riga: nessun riacquisto
+        self.assertEqual(b["points"][0][1:], [2223.22, 107.8, 29.9, 2080.0])
+
+    def test_charts_and_report_accept_old_and_new_point_shapes(self):
+        import charts as ch
+        import report_md as rm
+        t = int(datetime(2026, 12, 21, 12, tzinfo=timezone.utc).timestamp())
+        bars = [{"dealer": "StoneX", "grams": 20, "product": "Argor", "points": [[t, 2223.22, 107.8, 29.9, 2080.0]]},
+                {"dealer": "Orovilla", "grams": 20, "product": "LBMA", "points": [[t, 2429.37, 107.8]]}]
+        agent = {"bars": bars, "spot": {"eur_g": 107.8}}
+        self.assertEqual(len(ch.dealer_series(agent, t - 100, t + 100)), 2)
+        md = "\n".join(rm.bars_section(agent))
+        self.assertIn("| Rivenditore | Prezzo | €/g | Sull'oro | Perdita imm. | Letto il |", md)
+        self.assertIn("7,7%", md)                                               # (2223,22 + 29,90 - 2080) / 2253,12 = 7,7%
+        self.assertIn("Perdita imm. = differenza", md)
+        self.assertIn("| Orovilla · LBMA | 2.429,37 € | 121,47 €/g | +12,7% | – |", md)
