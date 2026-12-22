@@ -52,7 +52,7 @@ class Render(unittest.TestCase):
         for needle in ["## Agente: ASPETTA · 10 g", "- costo totale +7,5% sull'oro", "Ultimo segnale di acquisto: 2026-12-10",
                        "Oro 112,9 €/g", "24% sotto il massimo", "StoneX · 10 g Perth", "1.213,60 €", "+7,5%",
                        "(spedizione da verificare) (non disponibile)", "Non letti: Intercoins 10 g (x).",
-                       "## Oro contro ETC", "| Periodo | LBMA | iShares |", "Scarto rispetto all'LBMA",
+                       "## Oro contro ETC", "| Periodo | LBMA | iShares |", "Scarto rispetto all'oro",
                        "### Ultimi 15 giorni", "Serie non lette: Amundi", "Non è una previsione"]:
             self.assertIn(needle, md)
         self.assertNotIn("non aggiornati", md)
@@ -118,6 +118,56 @@ class ChartsInReport(unittest.TestCase):
         md = rm.render(None, AGENT, NOW, status)
         self.assertIn("Motivo dell'ultimo tentativo di lettura: Storico dell'oro: nessuna fonte ha risposto · LBMA: HTTPError: 403", md)
         self.assertNotIn("## Grafici", md)                                   # senza immagini passate non ne scrive
+
+
+class RealRunFixes(unittest.TestCase):
+    """Correzioni nate dall'ORO.md reale del 21/12: etichette oneste e confronti leggibili."""
+
+    @staticmethod
+    def prices(source="Yahoo oro/cambio", etc_days=400, gold_days=2000):
+        base = (NOW.timestamp() // DAY) * DAY
+        mk = lambda n, v0: [[int(base - (n - 1 - i) * DAY), v0 + i * 0.1] for i in range(n)]
+        return {"generated": "2026-12-14T16:50:00Z", "errors": [], "series": [
+            {"id": "lbma", "kind": "lbma", "name": "Oro, future in euro (€/oncia)", "short": "Oro", "source": source, "y10": mk(gold_days, 3000)},
+            {"id": "ish", "kind": "etc", "name": "iShares Physical Gold (IE00)", "y10": mk(etc_days, 60)}]}
+
+    def test_footer_and_note_name_the_real_gold_source(self):
+        md = rm.render(self.prices(), AGENT, NOW)
+        self.assertIn("Fonti: oro = future sull'oro in euro (Yahoo Finance)", md)
+        self.assertNotIn("Fonti: LBMA", md)
+        self.assertIn("Oro = future sull'oro in euro (Yahoo Finance).", md)
+        self.assertIn("Attenzione: l'oro qui è future sull'oro in euro (Yahoo Finance), non il fixing LBMA", md)
+        self.assertIn("| Periodo | Oro | iShares |", md)
+
+    def test_no_warning_when_the_gold_is_really_lbma(self):
+        md = rm.render(self.prices(source="LBMA"), AGENT, NOW)
+        self.assertNotIn("Attenzione: l'oro qui è", md)
+        self.assertIn("Fonti: oro = fixing LBMA PM in euro;", md)
+
+    def test_young_series_limits_long_periods_and_label_says_so(self):
+        md = rm.render(self.prices(etc_days=400), AGENT, NOW)          # l'ETC ha ~13 mesi di dati
+        self.assertIn("| 1 mese |", md)
+        self.assertNotIn("| 1 mese (dal", md)                          # il mese e' coperto da tutti
+        self.assertIn("| 1 anno |", md)                                         # 400 giorni di ETC coprono 1 anno
+        self.assertRegex(md, r"\| 5 anni \(dal \d\d/\d{4}\) \|")                    # ma non 5: la finestra parte dall'ETC
+        self.assertNotIn("| 10 anni", md)                                          # stessa finestra dei 5 anni: niente doppione
+        self.assertIn("Dati disponibili: Oro dal", md)
+
+    def test_rows_without_any_data_are_dropped(self):
+        md = rm.render(self.prices(), AGENT, NOW)
+        self.assertNotIn("| 1 giorno |", md)
+
+    def test_lowest_round_trip_loss_is_called_out(self):
+        agent = {**AGENT, "quotes": [
+            {"dealer": "S", "product": "Argor", "total": 1166.7, "over_pct": 6.5, "loss_pct": 10.5, "shipping_known": True, "available": True},
+            {"dealer": "S", "product": "Green Gold", "total": 1174.9, "over_pct": 7.2, "loss_pct": 8.3, "shipping_known": True, "available": True},
+            {"dealer": "X", "product": "esaurito", "total": 1100.0, "over_pct": 3.0, "loss_pct": 1.0, "shipping_known": True, "available": False}]}
+        md = rm.render(PRICES, agent, NOW)
+        self.assertIn("Minore perdita tra acquisto e rivendita: S · Green Gold, 8,3%", md)   # non l'esaurito, non l'Argor
+
+    def test_no_loss_line_without_buyback(self):
+        md = rm.render(PRICES, {**AGENT, "quotes": [{**AGENT["quotes"][0], "loss_pct": None}]}, NOW)
+        self.assertNotIn("Minore perdita", md)
 
 
 if __name__ == "__main__":
