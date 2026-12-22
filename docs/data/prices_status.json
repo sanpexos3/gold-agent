@@ -1,1 +1,1 @@
-{"generated": "2026-12-21T17:17:46Z", "ok": true, "errors": [], "notes": ["LBMA: HTTPError: 403 Client Error: Forbidden for url: https://prices.lbma.org.uk/json/gold_pm.json"]}
+{"generated": "2026-12-22T11:10:45Z", "ok": true, "errors": ["iShares Physical Gold (IE00B4ND3602): SGLN.MI: solo 13 giorni di prezzi"], "notes": ["LBMA: HTTPError: 403 Client Error: Forbidden for url: https://prices.lbma.org.uk/json/gold_pm.json"]}
