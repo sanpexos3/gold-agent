@@ -1,4 +1,4 @@
-# Oro · aggiornato il 22/12/2026 alle 11:11
+# Oro · aggiornato il 22/12/2026 alle 17:18
 
 > Non è una previsione né un consiglio finanziario. Controlla sempre prezzo, spedizione e riacquisto sul sito.
 
@@ -9,21 +9,21 @@
 
 ## Agente: ASPETTA · 10 g
 
-- costo totale +6,4% sull'oro (soglia 5,5%)
+- costo totale +6,1% sull'oro (soglia 5,5%)
 
 Ultimo segnale di acquisto: nessuno finora.
 
-Oro 107,8 €/g · 26% sotto il massimo a 52 settimane · -1,9% rispetto alla media a 20 giorni · percentile 3°
+Oro 108,1 €/g · 26% sotto il massimo a 52 settimane · -1,6% rispetto alla media a 20 giorni · percentile 4°
 
 ## Migliori offerte · lingotto da 10 g
 
 | # | Rivenditore | Totale | Sull'oro | Perdita imm. |
 | ---: | --- | ---: | ---: | ---: |
-| 1 | StoneX · 10 g Argor-Heraeus | 1.147,00 € | +6,4% | 10,6% |
-| 2 | StoneX · 10 g Valcambi Green Gold | 1.155,13 € | +7,1% | 8,4% |
-| 3 | Italpreziosi · 10 g (spedizione da verificare) | 1.199,04 € | +11,2% | – |
-| 4 | Orovilla · 10 g LBMA (Chimet) (spedizione da verificare) | 1.264,33 € | +17,3% | – |
-| 5 | StoneX · 10 g Royal Mint Britannia (non disponibile) | 1.152,50 € | – | – |
+| 1 | StoneX · 10 g Argor-Heraeus | 1.147,02 € | +6,1% | 10,6% |
+| 2 | StoneX · 10 g Valcambi Green Gold | 1.155,24 € | +6,9% | 8,4% |
+| 3 | Italpreziosi · 10 g (spedizione da verificare) | 1.199,61 € | +11,0% | – |
+| 4 | Orovilla · 10 g LBMA (Chimet) (spedizione da verificare) | 1.265,10 € | +17,1% | – |
+| 5 | StoneX · 10 g Royal Mint Britannia (non disponibile) | 1.152,52 € | – | – |
 
 Minore perdita tra acquisto e rivendita: StoneX · 10 g Valcambi Green Gold, 8,4% (riacquisto indicato dal sito; include la spedizione pagata all'acquisto, non quella per rispedire il lingotto).
 
@@ -35,17 +35,17 @@ Prezzi di listino (spedizione esclusa) registrati dall'agente. I prezzi passati 
 
 | Rivenditore | Prezzo | €/g | Sull'oro | Letto il |
 | --- | ---: | ---: | ---: | ---: |
-| StoneX · 10 g Argor-Heraeus | 1.117,10 € | 111,71 €/g | +3,6% | 22/12/2026 |
-| Italpreziosi · 10 g | 1.199,04 € | 119,90 €/g | +11,2% | 22/12/2026 |
-| Orovilla · 10 g LBMA (Chimet) | 1.264,33 € | 126,43 €/g | +17,3% | 22/12/2026 |
+| StoneX · 10 g Argor-Heraeus | 1.117,12 € | 111,71 €/g | +3,4% | 22/12/2026 |
+| Italpreziosi · 10 g | 1.199,61 € | 119,96 €/g | +11,0% | 22/12/2026 |
+| Orovilla · 10 g LBMA (Chimet) | 1.265,10 € | 126,51 €/g | +17,1% | 22/12/2026 |
 
-Orovilla contro Italpreziosi: 1.264,33 € contro 1.199,04 €, differenza +65,29 € (+5,4%).
+Orovilla contro Italpreziosi: 1.265,10 € contro 1.199,61 €, differenza +65,49 € (+5,5%).
 
 Ultimi giorni registrati (Oro = valore dell'oro contenuto, a prezzo spot):
 
 | Data | Italpreziosi | Orovilla | StoneX | Oro |
 | --- | ---: | ---: | ---: | ---: |
-| 2026-12-22 | 1.199,04 € | 1.264,33 € | 1.117,10 € | 1.078,10 € |
+| 2026-12-22 | 1.199,61 € | 1.265,10 € | 1.117,12 € | 1.080,73 € |
 | 2026-12-21 | 1.210,41 € | 1.275,11 € | 1.126,83 € | 1.087,61 € |
 | 2026-12-20 | 1.226,03 € | 1.289,96 € | – | 1.098,65 € |
 | 2026-12-19 | 1.226,03 € | 1.289,96 € | – | 1.098,65 € |
@@ -54,17 +54,17 @@ Ultimi giorni registrati (Oro = valore dell'oro contenuto, a prezzo spot):
 
 | Rivenditore | Prezzo | €/g | Sull'oro | Letto il |
 | --- | ---: | ---: | ---: | ---: |
-| StoneX · 20 g Argor-Heraeus | 2.223,22 € | 111,16 €/g | +3,1% | 22/12/2026 |
-| Italpreziosi · 20 g | 2.365,68 € | 118,28 €/g | +9,7% | 22/12/2026 |
-| Orovilla · 20 g LBMA (Chimet) | 2.429,37 € | 121,47 €/g | +12,7% | 22/12/2026 |
+| StoneX · 20 g Argor-Heraeus | 2.223,42 € | 111,17 €/g | +2,9% | 22/12/2026 |
+| Italpreziosi · 20 g | 2.366,79 € | 118,34 €/g | +9,5% | 22/12/2026 |
+| Orovilla · 20 g LBMA (Chimet) | 2.430,90 € | 121,55 €/g | +12,5% | 22/12/2026 |
 
-Orovilla contro Italpreziosi: 2.429,37 € contro 2.365,68 €, differenza +63,69 € (+2,7%).
+Orovilla contro Italpreziosi: 2.430,90 € contro 2.366,79 €, differenza +64,11 € (+2,7%).
 
 Ultimi giorni registrati (Oro = valore dell'oro contenuto, a prezzo spot):
 
 | Data | Italpreziosi | Orovilla | StoneX | Oro |
 | --- | ---: | ---: | ---: | ---: |
-| 2026-12-22 | 2.365,68 € | 2.429,37 € | 2.223,22 € | 2.156,20 € |
+| 2026-12-22 | 2.366,79 € | 2.430,90 € | 2.223,42 € | 2.161,46 € |
 | 2026-12-21 | 2.388,50 € | 2.450,74 € | – | 2.175,22 € |
 | 2026-12-20 | 2.418,92 € | 2.480,16 € | – | 2.197,30 € |
 | 2026-12-19 | 2.418,92 € | 2.480,16 € | – | 2.197,30 € |
@@ -75,11 +75,11 @@ Variazione nel periodo, calcolata nell'intervallo comune alle serie. Oro = futur
 
 | Periodo | Oro | Invesco | Xetra-Gold | Amundi |
 | --- | ---: | ---: | ---: | ---: |
-| 1 giorno | -0,1% | -0,2% | -0,0% | -0,1% |
-| 1 mese | +1,3% | -0,6% | -0,5% | -0,5% |
-| 3 mesi | -11,7% | -11,7% | -11,7% | -11,6% |
-| 1 anno | -11,7% | -11,3% | -11,1% | -11,2% |
-| 5 anni (dal 03/2023) | +85,4% | +82,0% | +82,6% | +82,0% |
+| 1 giorno | +0,1% | +0,1% | +0,1% | +0,1% |
+| 1 mese | +1,4% | -0,3% | -0,2% | -0,3% |
+| 3 mesi | -11,6% | -11,4% | -11,4% | -11,4% |
+| 1 anno | -11,6% | -11,0% | -10,8% | -11,0% |
+| 5 anni (dal 03/2023) | +85,7% | +82,5% | +83,2% | +82,3% |
 
 Dati disponibili: Oro dal 12/2016, Invesco dal 12/2016, Xetra-Gold dal 12/2016, Amundi dal 03/2023. Se un periodo mostra «dal mm/aaaa», la serie più giovane limita il confronto.
 
@@ -87,11 +87,11 @@ Scarto rispetto all'oro, in punti percentuali:
 
 | Periodo | Invesco | Xetra-Gold | Amundi |
 | --- | ---: | ---: | ---: |
-| 1 giorno | -0,1 | +0,1 | -0,0 |
-| 1 mese | -1,8 | -1,8 | -1,8 |
-| 3 mesi | +0,0 | +0,0 | +0,1 |
-| 1 anno | +0,5 | +0,6 | +0,5 |
-| 5 anni (dal 03/2023) | -3,4 | -2,8 | -3,4 |
+| 1 giorno | +0,0 | +0,0 | +0,0 |
+| 1 mese | -1,7 | -1,6 | -1,8 |
+| 3 mesi | +0,1 | +0,2 | +0,1 |
+| 1 anno | +0,6 | +0,7 | +0,5 |
+| 5 anni (dal 03/2023) | -3,2 | -2,5 | -3,4 |
 
 Attenzione: l'oro qui è future sull'oro in euro (Yahoo Finance), non il fixing LBMA. Su periodi brevi lo scarto dipende da orari di chiusura e cambio di contratto, non dai costi dell'ETC (il TER è circa 0,1% l'anno): contano solo gli scarti su più anni.
 
@@ -101,7 +101,7 @@ Oro in €/g: future sull'oro in euro (Yahoo Finance). ETC: chiusura in euro.
 
 | Data | Oro €/g | Invesco | Xetra-Gold | Amundi |
 | --- | ---: | ---: | ---: | ---: |
-| 22/12/2026 | 108,35 | 322,38 | 107,80 | 132,82 |
+| 22/12/2026 | 108,55 | 323,37 | 108,15 | 133,09 |
 | 21/12/2026 | 109,45 | – | – | – |
 | 18/12/2026 | 110,20 | – | – | – |
 | 17/12/2026 | 112,51 | 330,34 | 110,40 | 135,97 |
