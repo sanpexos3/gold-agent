@@ -113,7 +113,7 @@ def gold_name(prices):
 def dealer_series(agent, start, end):
     out, extra = [], 0
     for b in sorted((agent or {}).get("bars", []), key=lambda b: (b["dealer"], b["grams"])):
-        pts = [(t, price / b["grams"]) for t, price, _ in b["points"] if start <= t <= end]
+        pts = [(p[0], p[1] / b["grams"]) for p in b["points"] if start <= p[0] <= end]
         if not pts:
             continue
         color = DEALER.get(b["dealer"])

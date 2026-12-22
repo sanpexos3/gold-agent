@@ -31,7 +31,7 @@ OZ = 31.1034768  # grammi per oncia troy
 UA = "Mozilla/5.0 (compatible; gold-agent/1.0; uso personale)"
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
-QUOTE_FIELDS = ["ts_utc", "dealer", "product", "grams", "price", "shipping", "spot_eur_g", "available"]
+QUOTE_FIELDS = ["ts_utc", "dealer", "product", "grams", "price", "shipping", "spot_eur_g", "available", "buyback"]
 HIST_FIELDS = ["ts_utc", "spot_eur_g", "ma20", "ma50", "ma200", "high252",
                "best_dealer", "best_total_eur", "best_over_pct", "verdict"]
 
@@ -324,6 +324,12 @@ def read_quotes():
 def append_quotes(rows):
     DATA.mkdir(exist_ok=True)
     p = DATA / "quotes.csv"
+    if p.exists() and p.read_text(encoding="utf-8").split("\n", 1)[0].strip() != ",".join(QUOTE_FIELDS):
+        old = read_quotes()                                  # file di una versione precedente: aggiungo le colonne nuove
+        with p.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=QUOTE_FIELDS, restval="", extrasaction="ignore")
+            w.writeheader()
+            w.writerows(old)
     new = not p.exists()
     with p.open("a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=QUOTE_FIELDS)
@@ -341,14 +347,16 @@ def bars_from_rows(rows, per_series=1500):
         key = (r["dealer"], float(r["grams"]), r["ts_utc"])
         price = float(r["price"])
         if key not in best or price < best[key][0]:
-            best[key] = (price, r["product"], float(r["spot_eur_g"]) if r.get("spot_eur_g") else None)
+            best[key] = (price, r["product"], float(r["spot_eur_g"]) if r.get("spot_eur_g") else None,
+                         float(r["shipping"]) if r.get("shipping") else 0.0,
+                         float(r["buyback"]) if r.get("buyback") else None)
     series = {}
-    for (dealer, grams, ts), (price, product, spot) in sorted(best.items(), key=lambda kv: kv[0][2]):
+    for (dealer, grams, ts), (price, product, spot, ship, bb) in sorted(best.items(), key=lambda kv: kv[0][2]):
         t = int(datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
         s = series.setdefault((dealer, grams), {"id": f"{dealer.lower().replace(' ', '-')}-{grams:g}", "dealer": dealer,
                                                 "grams": grams, "product": product, "points": []})
         s["product"] = product
-        s["points"].append([t, round(price, 2), round(spot, 3) if spot else None])
+        s["points"].append([t, round(price, 2), round(spot, 3) if spot else None, round(ship, 2), round(bb, 2) if bb else None])
     out = list(series.values())
     for s in out:
         s["points"] = s["points"][-per_series:]
@@ -507,7 +515,8 @@ def main(argv=None) -> int:
         append_history(row)
         append_quotes([{"ts_utc": row["ts_utc"], "dealer": q.dealer, "product": q.product, "grams": f"{q.grams:g}",
                         "price": f"{q.price:.2f}", "shipping": f"{q.shipping:.2f}",
-                        "spot_eur_g": f"{spot:.3f}" if spot else "", "available": "1" if q.available else "0"}
+                        "spot_eur_g": f"{spot:.3f}" if spot else "", "available": "1" if q.available else "0",
+                        "buyback": f"{q.buyback:.2f}" if q.buyback else ""}
                        for q in all_quotes if q.price is not None])
         state["last_verdict"] = verdict
         write_state(state)

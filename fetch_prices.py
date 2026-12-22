@@ -80,9 +80,9 @@ def to_day(pts, meta):
     return sorted(out.items())
 
 
-def resolve(isin: str, name: str = ""):
-    """Simbolo Yahoo quotato in EUR e con prezzi veri per un ISIN (poi per nome), oppure None."""
-    seen = set()
+def resolve_all(isin: str, name: str = ""):
+    """Simboli Yahoo in EUR con prezzi veri per un ISIN (poi per nome), in ordine di preferenza."""
+    seen, out = set(), []
     for q in (isin, name.split(" (")[0]):
         if not q:
             continue
@@ -97,10 +97,15 @@ def resolve(isin: str, name: str = ""):
             try:
                 pts, meta = yahoo(s, "5d", "1d")
                 if meta.get("currency") == "EUR" and len(pts) >= 3:
-                    return s
+                    out.append(s)
             except Exception:
                 continue
-    return None
+    return out
+
+
+def resolve(isin: str, name: str = ""):
+    r = resolve_all(isin, name)
+    return r[0] if r else None
 
 
 def spot_intraday():
@@ -214,19 +219,31 @@ def build(cfg: dict) -> dict:
         errors.append("Storico dell'oro: nessuna fonte ha risposto")
     for e in cfg.get("etc", []):
         try:
-            sym = e.get("symbol") or resolve(e["isin"], e.get("name", ""))
-            if not sym:
+            syms = [e["symbol"]] if e.get("symbol") else resolve_all(e["isin"], e.get("name", ""))
+            if not syms:
                 raise ValueError("simbolo in euro non trovato: scrivilo in config.toml")
-            d, meta = yahoo(sym, "10y", "1d")
-            if len(to_day(d, meta)) < 100:
-                raise ValueError(f"{sym}: solo {len(to_day(d, meta))} giorni di prezzi")
+            tried, found = [], None
+            for sym in syms:                       # il primo simbolo con una storia vera (non una quotazione appena nata)
+                try:
+                    d, meta = yahoo(sym, "10y", "1d")
+                    days = clean(to_day(d, meta))
+                except Exception as ex:
+                    tried.append(f"{sym}: {ex}")
+                    continue
+                if len(days) >= 100:
+                    found = (sym, meta, days)
+                    break
+                tried.append(f"{sym}: solo {len(days)} giorni di prezzi")
+            if not found:
+                raise ValueError("; ".join(tried))
+            sym, meta, days = found
             try:
                 d1, _ = yahoo(sym, "1d", "5m")
             except Exception:
                 d1 = []
             series.append({"id": e["id"], "name": e["name"], "kind": "etc", "isin": e.get("isin", ""),
                            "symbol": sym, "ter": e.get("ter"), "unit": meta.get("currency") or "EUR",
-                           "y10": clean(to_day(d, meta)), "d1": clean(d1)})
+                           "y10": days, "d1": clean(d1)})
         except Exception as ex:
             errors.append(f"{e.get('name', e.get('id'))}: {ex}")
     return {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -249,7 +266,7 @@ def main(argv=None) -> int:
     for n in data.get("notes", []):
         print("  nota:", n, file=sys.stderr)
     for s in data["series"]:
-        print(f"{s['id']:>10}: {len(s['y10'])} giorni, {len(s['d1'])} punti intraday")
+        print(f"{s['id']:>10}: {len(s['y10'])} giorni, {len(s['d1'])} punti intraday" + (f", simbolo {s['symbol']}" if s.get("symbol") else ""))
     for err in data["errors"]:
         print("  !", err, file=sys.stderr)
     if not usable:

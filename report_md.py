@@ -109,11 +109,17 @@ def bars_section(agent):
         out += ["", f"### Lingotto da {g} g", ""]
         rows = []
         for b in sorted(ss, key=lambda b: b["points"][-1][1]):
-            t, price, spot = b["points"][-1]
+            t, price, spot = b["points"][-1][:3]
+            ship = b["points"][-1][3] if len(b["points"][-1]) > 3 else 0
+            bb = b["points"][-1][4] if len(b["points"][-1]) > 4 else None
             ref = spot or sp
             rows.append([f"{b['dealer']} · {b['product']}", eur(price), num(price / g, 2) + " €/g",
-                         pct((price / (ref * g) - 1) * 100) if ref else "–", day(t)])
-        out.append(table(["Rivenditore", "Prezzo", "€/g", "Sull'oro", "Letto il"], rows, ["---", "---:", "---:", "---:", "---:"]))
+                         pct((price / (ref * g) - 1) * 100) if ref else "–",
+                         pct((price + ship - bb) / (price + ship) * 100, False) if bb else "–", day(t)])
+        out.append(table(["Rivenditore", "Prezzo", "€/g", "Sull'oro", "Perdita imm.", "Letto il"], rows,
+                         ["---", "---:", "---:", "---:", "---:", "---:"]))
+        if any(r[4] != "–" for r in rows):
+            out += ["", "Perdita imm. = differenza tra prezzo pagato (spedizione inclusa) e riacquisto indicato dal sito."]
         last = {b["dealer"]: b["points"][-1][1] for b in ss}
         if "Orovilla" in last and "Italpreziosi" in last:
             d = last["Orovilla"] - last["Italpreziosi"]
@@ -121,8 +127,8 @@ def bars_section(agent):
                         f"differenza {'+' if d > 0 else ''}{eur(d)} ({pct((last['Orovilla'] / last['Italpreziosi'] - 1) * 100)})."]
         days = {}
         for b in ss:
-            for t, price, spot in b["points"]:
-                days.setdefault(iso_day(t), {})[b["dealer"]] = (price, spot)
+            for p in b["points"]:
+                days.setdefault(iso_day(p[0]), {})[b["dealer"]] = (p[1], p[2])
         keys = sorted(days)[-7:]
         if len(keys) > 1:
             names = sorted({b["dealer"] for b in ss})
