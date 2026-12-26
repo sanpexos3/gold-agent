@@ -31,7 +31,8 @@ OZ = 31.1034768  # grammi per oncia troy
 UA = "Mozilla/5.0 (compatible; gold-agent/1.0; uso personale)"
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
-QUOTE_FIELDS = ["ts_utc", "dealer", "product", "grams", "price", "shipping", "spot_eur_g", "available", "buyback"]
+QUOTE_FIELDS = ["ts_utc", "dealer", "product", "grams", "price", "shipping", "spot_eur_g", "available", "buyback",
+                "sell_cost", "buyback_src", "ship_known"]
 HIST_FIELDS = ["ts_utc", "spot_eur_g", "ma20", "ma50", "ma200", "high252",
                "best_dealer", "best_total_eur", "best_over_pct", "verdict"]
 
@@ -122,7 +123,10 @@ class Quote:
     shipping: float = 0.0
     shipping_known: bool = True
     premium_eur: float | None = None   # premio dichiarato dal sito (se c'e')
-    buyback: float | None = None
+    buyback: float | None = None       # quanto paga il rivenditore per riprendersi il lingotto
+    buyback_src: str = ""              # "sito" = prezzo pubblicato; "stima" = calcolato da noi
+    sell_cost: float = 0.0             # costo fisso per rivendere (corriere di ritiro, spedizione di ritorno)
+    sell_cost_estimated: bool = False
     available: bool = True
     error: str = ""
 
@@ -130,16 +134,48 @@ class Quote:
     def total(self) -> float | None:
         return None if self.price is None else self.price + self.shipping
 
+    @property
+    def net_buyback(self) -> float | None:
+        return None if self.buyback is None else self.buyback - self.sell_cost
 
-def fetch_quote(d: dict) -> Quote:
+    @property
+    def loss_pct(self) -> float | None:
+        """Perdita se rivendi subito: totale pagato (spedizione inclusa) contro riacquisto al netto dei costi di rivendita."""
+        if self.total is None or self.net_buyback is None:
+            return None
+        return (self.total - self.net_buyback) / self.total * 100
+
+
+def shipping_cost(d: dict, price: float) -> float:
+    tiers = d.get("shipping_tiers")          # [[da_prezzo, costo], ...]: vale l'ultimo scaglione raggiunto
+    if tiers:
+        cost = float(d.get("shipping_flat", 0))
+        for start, c in tiers:
+            if price >= float(start):
+                cost = float(c)
+        return cost
+    free_above = d.get("shipping_free_above")
+    return 0.0 if (free_above is not None and price >= float(free_above)) else float(d.get("shipping_flat", 0))
+
+
+def fetch_quote(d: dict, spot: float | None = None, cache: dict | None = None) -> Quote:
     q = Quote(d["name"], d.get("product", ""), float(d["grams"]),
               shipping_known=bool(d.get("shipping_known", True)))
+
+    def page(url):                           # una sola richiesta per indirizzo in ogni giro
+        if cache is not None and url in cache:
+            return cache[url]
+        html = http_get(url).text
+        if cache is not None:
+            cache[url] = html
+        return html
+
     try:
         if "price" in d:  # preventivo manuale (es. negozio sotto casa)
             q.price = float(d["price"])
             q.buyback = float(d["buyback"]) if d.get("buyback") else None
         else:
-            html = http_get(d["url"]).text
+            html = page(d["url"])
             text = html_text(html)
             main = text.split(d["text_until"])[0] if d.get("text_until") else text   # niente prodotti correlati
             m = re.search(d["price_regex"], main) if d.get("price_regex") else None
@@ -153,14 +189,28 @@ def fetch_quote(d: dict) -> Quote:
                 raise ValueError("prezzo non trovato (la pagina e' cambiata?)")
             if d.get("premium_regex") and (m := re.search(d["premium_regex"], text)):
                 q.premium_eur = parse_eur(m.group(1))
-            bb = d.get("buyback_regex", r"Riacquisto\D{0,60}?([\d.]+,\d{2})\s*€")
-            if bb and (m := re.search(bb, text)):
-                q.buyback = parse_eur(m.group(1))
             if d.get("in_stock_regex") and not re.search(d["in_stock_regex"], main):
                 q.available = False
-        free_above = d.get("shipping_free_above")
-        flat = float(d.get("shipping_flat", 0))
-        q.shipping = 0.0 if (free_above is not None and q.price >= float(free_above)) else flat
+            try:                                                                   # riacquisto pubblicato dal sito
+                if d.get("buyback_regex") or d.get("buyback_per_gram_regex"):
+                    burl = d.get("buyback_url") or d["url"]
+                    btext = text if burl == d["url"] else html_text(page(burl))
+                    if d.get("buyback_regex") and (m := re.search(d["buyback_regex"], btext)):
+                        q.buyback = parse_eur(m.group(1))
+                    elif d.get("buyback_per_gram_regex") and (m := re.search(d["buyback_per_gram_regex"], btext)):
+                        q.buyback = parse_eur(m.group(1)) * q.grams
+                elif m := re.search(r"Riacquisto\D{0,60}?([\d.]+,\d{2})\s*€", text):
+                    q.buyback = parse_eur(m.group(1))
+            except Exception:
+                pass                         # il prezzo resta valido; il riacquisto passa alla stima
+        if q.buyback:
+            q.buyback_src = "sito"
+        elif d.get("buyback_discount_pct") is not None and spot:
+            q.buyback = round(spot * q.grams * (1 - float(d["buyback_discount_pct"]) / 100), 2)
+            q.buyback_src = "stima"
+        q.shipping = shipping_cost(d, q.price)
+        q.sell_cost = float(d.get("sell_cost", 0))
+        q.sell_cost_estimated = bool(d.get("sell_cost_estimated", False))
     except Exception as e:  # un sito che non risponde non deve fermare l'agente
         q.error = f"{type(e).__name__}: {e}"[:160]
     return q
@@ -270,8 +320,10 @@ def build_message(verdict, reasons, grams, spot, spot_src, mk, ranked, errors):
             l += f" ({num(pct, sign=True)}% sull'oro)"
         if not q.shipping_known:
             l += " [spedizione da verificare]"
-        if q.buyback:
-            l += f" | riacquisto {eur(q.buyback)} ({num((q.total - q.buyback) / q.total * 100)}% di perdita immediata)"
+        if q.loss_pct is not None:
+            l += (f" | riacquisto {'~' if q.buyback_src == 'stima' else ''}{eur(q.buyback)}"
+                  f"{' meno ' + eur(q.sell_cost) + ' di costi' if q.sell_cost else ''}"
+                  f" ({'~' if q.buyback_src == 'stima' else ''}{num(q.loss_pct)}% di perdita immediata)")
         lines.append(l)
     if not ranked:
         lines.append("nessun prezzo valido")
@@ -349,14 +401,18 @@ def bars_from_rows(rows, per_series=1500):
         if key not in best or price < best[key][0]:
             best[key] = (price, r["product"], float(r["spot_eur_g"]) if r.get("spot_eur_g") else None,
                          float(r["shipping"]) if r.get("shipping") else 0.0,
-                         float(r["buyback"]) if r.get("buyback") else None)
+                         float(r["buyback"]) if r.get("buyback") else None,
+                         float(r["sell_cost"]) if r.get("sell_cost") else 0.0,
+                         r.get("buyback_src") or ("sito" if r.get("buyback") else ""),
+                         0 if r.get("ship_known") == "0" else 1)
     series = {}
-    for (dealer, grams, ts), (price, product, spot, ship, bb) in sorted(best.items(), key=lambda kv: kv[0][2]):
+    for (dealer, grams, ts), (price, product, spot, ship, bb, sell, src, shk) in sorted(best.items(), key=lambda kv: kv[0][2]):
         t = int(datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
         s = series.setdefault((dealer, grams), {"id": f"{dealer.lower().replace(' ', '-')}-{grams:g}", "dealer": dealer,
                                                 "grams": grams, "product": product, "points": []})
         s["product"] = product
-        s["points"].append([t, round(price, 2), round(spot, 3) if spot else None, round(ship, 2), round(bb, 2) if bb else None])
+        s["points"].append([t, round(price, 2), round(spot, 3) if spot else None, round(ship, 2),
+                            round(bb, 2) if bb else None, round(sell, 2), src, shk])
     out = list(series.values())
     for s in out:
         s["points"] = s["points"][-per_series:]
@@ -411,16 +467,16 @@ def r2(x, n=2):
 
 
 def page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, ranked, skipped, errors, cfg, hist_rows,
-                bars=()):
+                bars=(), notes=None):
     """Il dizionario che docs/agente.html legge da data/agent.json."""
     g, sig = str(int(grams)), cfg["signal"]
 
     def qd(q, pct):
         return {"dealer": q.dealer, "product": q.product, "price": r2(q.price), "shipping": r2(q.shipping),
                 "shipping_known": q.shipping_known, "total": r2(q.total), "over_pct": r2(pct),
-                "buyback": r2(q.buyback),
-                "loss_pct": r2((q.total - q.buyback) / q.total * 100) if q.buyback else None,
-                "available": q.available}
+                "buyback": r2(q.buyback), "buyback_src": q.buyback_src, "sell_cost": r2(q.sell_cost),
+                "sell_cost_estimated": q.sell_cost_estimated, "net_buyback": r2(q.net_buyback),
+                "loss_pct": r2(q.loss_pct), "available": q.available}
 
     hist = [{"t": r["ts_utc"], "spot": float(r["spot_eur_g"]) if r.get("spot_eur_g") else None,
              "pct": float(r["best_over_pct"]) if r.get("best_over_pct") else None,
@@ -433,7 +489,7 @@ def page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, rank
                        "max_above_ma20_pct": sig.get("max_above_ma20_pct")},
         "quotes": [qd(q, p) for q, p in ranked] + [qd(q, None) for q in skipped],
         "errors": [{"dealer": q.dealer, "product": q.product, "error": q.error} for q in errors],
-        "bars": list(bars),
+        "bars": list(bars), "dealer_notes": notes or {},
         "history": hist,
     }
 
@@ -463,7 +519,8 @@ def main(argv=None) -> int:
             return 0
 
     spot, spot_src = ref_spot()
-    all_quotes = [fetch_quote(d) for d in cfg.get("dealers", []) if d.get("enabled", True)]  # tutti i tagli: servono al grafico
+    cache = {}                                                                    # una richiesta per pagina, anche se serve a piu' lingotti
+    all_quotes = [fetch_quote(d, spot, cache) for d in cfg.get("dealers", []) if d.get("enabled", True)]  # tutti i tagli: servono al grafico
     quotes = [q for q in all_quotes if q.grams == grams]                                   # classifica e verdetto: taglio scelto
     if spot is None:  # ripiego: oro "implicito" nei premi dichiarati dai siti
         imp = [(q.price - q.premium_eur) / q.grams for q in all_quotes if q.price and q.premium_eur]
@@ -516,13 +573,15 @@ def main(argv=None) -> int:
         append_quotes([{"ts_utc": row["ts_utc"], "dealer": q.dealer, "product": q.product, "grams": f"{q.grams:g}",
                         "price": f"{q.price:.2f}", "shipping": f"{q.shipping:.2f}",
                         "spot_eur_g": f"{spot:.3f}" if spot else "", "available": "1" if q.available else "0",
-                        "buyback": f"{q.buyback:.2f}" if q.buyback else ""}
+                        "buyback": f"{q.buyback:.2f}" if q.buyback else "", "sell_cost": f"{q.sell_cost:.2f}",
+                        "buyback_src": q.buyback_src, "ship_known": "1" if q.shipping_known else "0"}
                        for q in all_quotes if q.price is not None])
         state["last_verdict"] = verdict
         write_state(state)
         if args.pages:
             rep = page_report(now, grams, spot, spot_src, mk, hist_src, verdict, reasons, ranked, skipped,
-                              errors, cfg, hist + [row], bars_from_rows(read_quotes()))
+                              errors, cfg, hist + [row], bars_from_rows(read_quotes()),
+                              {d["name"]: d["note"] for d in reversed(cfg.get("dealers", [])) if d.get("note")})
             page_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = page_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(rep, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

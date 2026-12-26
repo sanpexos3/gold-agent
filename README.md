@@ -48,6 +48,28 @@ L'agente legge ogni giorno **tutti** i rivenditori in `config.toml`, di ogni tag
 
 **Limite da conoscere:** i prezzi passati dei rivenditori non esistono da nessuna parte. Le loro linee partono dal primo giorno in cui l'agente li registra, quindi nel grafico a 5 anni solo l'oro ha cinque anni di storia. Per una settimana più fitta fai partire il cron più volte al giorno (ogni lettura è un punto).
 
+## Costi di spedizione e di rivendita
+
+Per ogni rivenditore l'agente calcola quanto spendi davvero e quanto recuperi se rivendi subito. Nelle tabelle di `ORO.md`:
+
+- **Totale** = prezzo + spedizione. **Sped.** mostra la spedizione; **?** vuol dire non verificata (non è nel totale).
+- **Riacq. netto** = riacquisto del rivenditore meno i costi per rivendere (corriere di ritiro, spedizione di ritorno).
+- **Perdita** = (totale pagato − riacquisto netto) in % del totale. **~** davanti a un valore = stima: il sito non pubblica il riacquisto.
+
+In `config.toml`, per ogni `[[dealers]]`:
+
+| Campo | Significato |
+|---|---|
+| `shipping_flat`, `shipping_free_above` | spedizione fissa, gratis oltre una soglia |
+| `shipping_tiers = [[3000, 60.0]]` | scaglioni: da 3.000 € di prezzo la spedizione costa 60 € |
+| `sell_cost`, `sell_cost_estimated` | costo fisso per rivendere; `true` se è una stima |
+| `buyback_url`, `buyback_regex` | pagina del sito con il prezzo di riacquisto del lingotto (gruppo 1 = euro) |
+| `buyback_per_gram_regex` | come sopra ma il sito dà un prezzo al grammo |
+| `buyback_discount_pct` | stima di ripiego: riacquisto = oro − X%, usata solo se la pagina non si legge |
+| `note` | frase mostrata sotto la tabella (condizioni del rivenditore) |
+
+Valori letti dai siti a fine dicembre 2026: **Italpreziosi** spedizione circa 18 € sotto i 3.000 € e circa 60 € sopra, riacquisto pubblicato (spot meno 3,2%, uguale per ogni taglio), ritiro con corriere 60 € fino a 1 kg (zero se consegni tu); **Orovilla** riacquisto pubblicato (107,41 €/g il 24/12, spot meno circa il 2,4%), si rivende solo di persona a Milano o Pero, spedizione non pubblicata; **StoneX** spedizione 29,90 € (gratis da 5.000 €), riacquisto sulla pagina del prodotto, spedizione di ritorno a carico tuo e non pubblicata (stimata come l'andata). Se un rivenditore cambia le condizioni, aggiorna `config.toml`.
+
 ## Pagine HTML (facoltative)
 
 Settings > Pages > Deploy from a branch > main > cartella `/docs`. Con un account gratuito il repository deve essere pubblico. Le pagine leggono i JSON già salvati nel repository: il grafico va da 1 giorno a 10 anni con ETC a scelta; la pagina Agente mostra verdetto, offerte e storico.
@@ -66,6 +88,6 @@ Settings > Pages > Deploy from a branch > main > cartella `/docs`. Con un accoun
 
 - Oro di riferimento: gold-api.com con cambio BCE. Storico dell'oro: la prima fonte che risponde tra fixing LBMA PM in euro, Yahoo Finance (future sull'oro diviso il cambio euro/dollaro), Stooq e DBnomics; il nome della serie dice quale è stata usata. Dai server di GitHub il fixing LBMA risponde 403, quindi di norma si usa il future di Yahoo (prezzo vicino allo spot, ma non identico al fixing). Gli ETC vengono da Yahoo (endpoint non ufficiale, quotazioni ritardate). A 1 giorno l'LBMA non ha dati intraday: si usa l'oro spot.
 - I prezzi LBMA sono soggetti a licenza di ICE Benchmark Administration per uso e ridistribuzione dei dati storici. Per uso personale in un repository **privato** il rischio è basso; pubblicare lo storico in un repository pubblico o su Pages è una ridistribuzione.
-- Il parsing dei siti è fragile per natura. Il codice è stato collaudato solo offline (74 test, pagine in un browser simulato, grafici SVG controllati a vista): il primo giro reale va controllato a mano.
+- Il parsing dei siti è fragile per natura. Il codice è stato collaudato solo offline (100 test, pagine in un browser simulato, grafici SVG controllati a vista): il primo giro reale va controllato a mano.
 - Telegram è facoltativo (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` e `--notify`) e non serve.
 - Con qualunque acquisto conserva la **fattura**: senza, in Italia il 26% si applica all'intero incasso della vendita.

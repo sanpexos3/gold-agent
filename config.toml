@@ -24,10 +24,13 @@ min_discount_from_high_pct = 0.0
 [[dealers]]
 name = "StoneX"
 product = "10 g Argor-Heraeus"
+note = "Spedizione 29,90 € (gratis da 5.000 €). Il riacquisto è quello indicato sulla pagina del prodotto; la spedizione di ritorno è a carico tuo (importo non pubblicato, stimato come l'andata)."
 url = "https://stonexbullion.com/it/lingotti-oro/10g/10-gr-lingotto-d-oro-argor-heraeus/"
 grams = 10
 shipping_flat = 29.90          # spedizione assicurata in Italia (dic 2026)
 shipping_free_above = 5000
+sell_cost = 29.90               # spedizione di ritorno a carico tuo: importo non pubblicato, stimato come l'andata
+sell_cost_estimated = true
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
 sold_out_regex = 'ESAURITO'
@@ -40,6 +43,8 @@ url = "https://stonexbullion.com/it/lingotti-oro/10g/10g-brtiannia-lingotto-d-or
 grams = 10
 shipping_flat = 29.90
 shipping_free_above = 5000
+sell_cost = 29.90               # spedizione di ritorno a carico tuo: importo non pubblicato, stimato come l'andata
+sell_cost_estimated = true
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
 sold_out_regex = 'ESAURITO'
@@ -52,6 +57,8 @@ url = "https://stonexbullion.com/it/lingotti-oro/10g/10-gr-lingotto-d-oro-valcam
 grams = 10
 shipping_flat = 29.90
 shipping_free_above = 5000
+sell_cost = 29.90               # spedizione di ritorno a carico tuo: importo non pubblicato, stimato come l'andata
+sell_cost_estimated = true
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
 sold_out_regex = 'ESAURITO'
@@ -64,6 +71,8 @@ url = "https://stonexbullion.com/it/lingotti-oro/5g/5-gr-lingotto-d-oro-valcambi
 grams = 5
 shipping_flat = 29.90
 shipping_free_above = 5000
+sell_cost = 29.90               # spedizione di ritorno a carico tuo: importo non pubblicato, stimato come l'andata
+sell_cost_estimated = true
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
 sold_out_regex = 'ESAURITO'
@@ -76,6 +85,8 @@ url = "https://stonexbullion.com/it/lingotti-oro/20g/20-gr-lingotto-d-oro-argor-
 grams = 20
 shipping_flat = 29.90
 shipping_free_above = 5000
+sell_cost = 29.90               # spedizione di ritorno a carico tuo: importo non pubblicato, stimato come l'andata
+sell_cost_estimated = true
 price_regex = '([\d.]+,\d{2})\s*€\s*Lordo incl\. IVA'
 premium_regex = 'Premio:\s*([\d.]+,\d{2})\s*€'
 sold_out_regex = 'ESAURITO'
@@ -86,8 +97,13 @@ name = "Italpreziosi"
 product = "10 g"
 url = "https://shop.italpreziosi.it/en/investment/bars/gold/lingotto-oro-10gr/"
 grams = 10
-shipping_known = false         # costo non verificato: aggiungilo al checkout e scrivilo qui sotto
-shipping_flat = 0
+note = "Spedizione assicurata: circa 18 € sotto i 3.000 € e circa 60 € sopra (dal sito). Riacquisto letto dalla loro pagina di vendita: il 23/12 era lo spot meno il 3,2%, uguale per ogni taglio. Ritiro con corriere: 60 € fino a 1 kg (zero se consegni tu)."
+shipping_flat = 18.0
+shipping_tiers = [[3000, 60.0]]
+sell_cost = 60.0
+buyback_url = "https://shop.italpreziosi.it/en/sell/sell-bars/sell-gold-bars/"
+buyback_regex = '\b10g Gold Bars\b\D{0,40}?([\d.]+,\d{2})\s*€'
+buyback_discount_pct = 3.2     # stima di ripiego se la pagina cambia
 
 # --- Da compilare tu (disattivati finche' non incolli l'URL del prodotto) ---
 
@@ -108,6 +124,11 @@ grams = 10
 shipping_known = false         # spedizione non verificata: scrivi il costo del checkout in shipping_flat
 shipping_flat = 0
 price_regex = 'Oro Puro 10 gr - [^€]*?([\d.]+,\d{2})\s*€'
+note = "Spedizione: costo non pubblicato, da verificare al checkout. Riacquisto letto dal sito (il 24/12: 107,41 €/g, cioè spot meno circa il 2,4%). Si rivende solo di persona a Milano o Pero, su appuntamento: il viaggio è a tuo carico. I lingotti LBMA sono di Chimet; Orovilla non è accreditata LBMA."
+sell_cost = 0.0
+buyback_url = "https://www.orovilla.com/compra/lingotti-oro.htm"
+buyback_per_gram_regex = 'Oro Puro 999,9 gr\s*([\d.]+,\d{2})\s*€\s*/\s*gr'
+buyback_discount_pct = 2.4     # stima di ripiego se la pagina cambia
 
 [[dealers]]
 name = "Orovilla"
@@ -117,14 +138,22 @@ grams = 20
 shipping_known = false
 shipping_flat = 0
 price_regex = 'Oro Puro 20 gr - [^€]*?([\d.]+,\d{2})\s*€'
+sell_cost = 0.0
+buyback_url = "https://www.orovilla.com/compra/lingotti-oro.htm"
+buyback_per_gram_regex = 'Oro Puro 999,9 gr\s*([\d.]+,\d{2})\s*€\s*/\s*gr'
+buyback_discount_pct = 2.4
 
 [[dealers]]
 name = "Italpreziosi"
 product = "20 g"
-url = "https://shop.italpreziosi.it/en/investment/bars/gold/20g-gold-bars/"   # indirizzo da verificare
+url = "https://shop.italpreziosi.it/en/investment/bars/gold/20g-gold-bars/"
 grams = 20
-shipping_known = false
-shipping_flat = 0
+shipping_flat = 18.0
+shipping_tiers = [[3000, 60.0]]
+sell_cost = 60.0
+buyback_url = "https://shop.italpreziosi.it/en/sell/sell-bars/sell-gold-bars/"
+buyback_regex = '\b20g Gold Bars\b\D{0,40}?([\d.]+,\d{2})\s*€'
+buyback_discount_pct = 3.2
 
 # --- Preventivo di un negozio fisico (es. a Modena): niente URL, solo i numeri ---
 # Togli "enabled = false" e aggiorna prezzo e riacquisto dopo aver chiesto il preventivo.

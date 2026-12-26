@@ -87,6 +87,19 @@ def performance(series, key, days, window=False):
     return (out, start, end) if window else out
 
 
+def ship_cell(known, amount):
+    return "?" if not known else eur(amount)
+
+
+def tilde(src, text):
+    """'~' davanti ai valori stimati (il sito non pubblica il riacquisto)."""
+    return "~" + text if src == "stima" and text != "–" else text
+
+
+COST_LEGEND = ("Perdita = totale pagato (spedizione inclusa) meno riacquisto al netto dei costi di rivendita, in % del totale. "
+               "~ = stima: il sito non pubblica il riacquisto. ? = spedizione non verificata, non inclusa nel totale.")
+
+
 def table(head, rows, align=None):
     align = align or ["---"] + ["---:"] * (len(head) - 1)
     lines = ["| " + " | ".join(head) + " |", "| " + " | ".join(align) + " |"]
@@ -109,17 +122,20 @@ def bars_section(agent):
         out += ["", f"### Lingotto da {g} g", ""]
         rows = []
         for b in sorted(ss, key=lambda b: b["points"][-1][1]):
-            t, price, spot = b["points"][-1][:3]
-            ship = b["points"][-1][3] if len(b["points"][-1]) > 3 else 0
-            bb = b["points"][-1][4] if len(b["points"][-1]) > 4 else None
+            p = b["points"][-1] + [None] * 8                       # punti vecchi: campi mancanti = sconosciuti
+            t, price, spot = p[:3]
+            ship, bb, sell, src, shk = p[3] or 0.0, p[4], p[5] or 0.0, p[6] or "", p[7]
             ref = spot or sp
-            rows.append([f"{b['dealer']} · {b['product']}", eur(price), num(price / g, 2) + " €/g",
-                         pct((price / (ref * g) - 1) * 100) if ref else "–",
-                         pct((price + ship - bb) / (price + ship) * 100, False) if bb else "–", day(t)])
-        out.append(table(["Rivenditore", "Prezzo", "€/g", "Sull'oro", "Perdita imm.", "Letto il"], rows,
-                         ["---", "---:", "---:", "---:", "---:", "---:"]))
-        if any(r[4] != "–" for r in rows):
-            out += ["", "Perdita imm. = differenza tra prezzo pagato (spedizione inclusa) e riacquisto indicato dal sito."]
+            net = bb - sell if bb else None
+            total = price + ship
+            rows.append([f"{b['dealer']} · {b['product']}", eur(price), ship_cell(shk != 0 and p[3] is not None, ship),
+                         tilde(src, eur(net) if net is not None else "–"),
+                         tilde(src, pct((total - net) / total * 100, False) if net is not None else "–"),
+                         pct((price / (ref * g) - 1) * 100) if ref else "–", day(t)[:5]])
+        out.append(table(["Rivenditore", "Prezzo", "Sped.", "Riacq. netto", "Perdita", "Sull'oro", "Letto il"], rows,
+                         ["---", "---:", "---:", "---:", "---:", "---:", "---:"]))
+        if any(r[3] != "–" for r in rows):
+            out += ["", "Perdita, ~ e ? come nella tabella delle offerte: vedi la legenda sopra."]
         last = {b["dealer"]: b["points"][-1][1] for b in ss}
         if "Orovilla" in last and "Italpreziosi" in last:
             d = last["Orovilla"] - last["Italpreziosi"]
@@ -168,17 +184,25 @@ def render(prices, agent, now, status=None, images=()):
         if agent["quotes"]:
             rows = []
             for i, q in enumerate(agent["quotes"], 1):
-                note = ("" if q["shipping_known"] else " (spedizione da verificare)") + ("" if q["available"] else " (non disponibile)")
-                rows.append([str(i), f"{q['dealer']} · {q['product']}{note}", eur(q["total"]), pct(q["over_pct"]),
-                             pct(q["loss_pct"], False)])
-            out.append(table(["#", "Rivenditore", "Totale", "Sull'oro", "Perdita imm."], rows, ["---:", "---", "---:", "---:", "---:"]))
+                src = q.get("buyback_src", "")
+                rows.append([str(i), f"{q['dealer']} · {q['product']}" + ("" if q["available"] else " (non disponibile)"),
+                             eur(q["total"]), ship_cell(q.get("shipping_known", True), q.get("shipping", 0)),
+                             tilde(src, eur(q["net_buyback"]) if q.get("net_buyback") is not None else "–"),
+                             tilde(src, pct(q["loss_pct"], False)), pct(q["over_pct"])])
+            out.append(table(["#", "Rivenditore", "Totale", "Sped.", "Riacq. netto", "Perdita", "Sull'oro"], rows,
+                             ["---:", "---", "---:", "---:", "---:", "---:", "---:"]))
+            out += ["", COST_LEGEND]
+            if agent.get("dealer_notes"):
+                out += ["", "Costi di spedizione e rivendita, dai siti dei rivenditori:", ""]
+                out += [f"- **{name}**: {text}" for name, text in agent["dealer_notes"].items()]
         else:
             out.append("Nessun prezzo letto.")
         rt = [q for q in agent["quotes"] if q.get("loss_pct") is not None and q["available"]]
         if rt:
             b = min(rt, key=lambda q: q["loss_pct"])
-            out += ["", f"Minore perdita tra acquisto e rivendita: {b['dealer']} · {b['product']}, {pct(b['loss_pct'], False)} "
-                        "(riacquisto indicato dal sito; include la spedizione pagata all'acquisto, non quella per rispedire il lingotto)."]
+            out += ["", f"Minore perdita tra acquisto e rivendita: {b['dealer']} · {b['product']}, "
+                        f"{tilde(b.get('buyback_src'), pct(b['loss_pct'], False))}"
+                        + (" (stima)" if b.get("buyback_src") == "stima" else "") + "."]
         if agent["errors"]:
             out += ["", "Non letti: " + "; ".join(
                 f"{e['dealer']} {e['product']}" + (f" ({e['error'][:80]})" if e.get("error") else "") for e in agent["errors"]) + "."]
