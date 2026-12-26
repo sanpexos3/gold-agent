@@ -162,7 +162,8 @@ class BarsRecording(unittest.TestCase):
         self.assertEqual(sorted(by), ["a-10", "d-20"])                         # B e' esaurito: nessuna linea
         self.assertEqual(len(by["a-10"]["points"]), 2)
         self.assertEqual(by["d-20"]["grams"], 20)
-        self.assertEqual(by["a-10"]["points"][0][1:], [1191.78, 112.0, 29.9, 1150.1])   # [ts, prezzo, oro spot, spedizione, riacquisto]
+        # [ts, prezzo, oro spot, spedizione, riacquisto, costo di rivendita, fonte del riacquisto, spedizione nota]
+        self.assertEqual(by["a-10"]["points"][0][1:], [1191.78, 112.0, 29.9, 1150.1, 0.0, "sito", 1])
         rows = (tmp / "data" / "quotes.csv").read_text(encoding="utf-8").splitlines()
         self.assertEqual(rows[0], ",".join(ga.QUOTE_FIELDS))
         self.assertEqual(len(rows), 1 + 2 * 3)                                 # 3 prezzi letti per giro (A, B, D)
@@ -251,8 +252,8 @@ class BuybackRecording(unittest.TestCase):
         self.assertEqual(open(tmp / "data" / "quotes.csv", encoding="utf-8").readline().strip(), ",".join(ga.QUOTE_FIELDS))
         self.assertEqual([(r["dealer"], r["buyback"]) for r in rows], [("Orovilla", ""), ("StoneX", "2080.00")])
         (a, b) = ga.bars_from_rows(rows)
-        self.assertEqual(a["points"][0][3:], [0.0, None])                      # vecchia riga: nessun riacquisto
-        self.assertEqual(b["points"][0][1:], [2223.22, 107.8, 29.9, 2080.0])
+        self.assertEqual(a["points"][0][3:], [0.0, None, 0.0, "", 1])           # vecchia riga: nessun riacquisto
+        self.assertEqual(b["points"][0][1:], [2223.22, 107.8, 29.9, 2080.0, 0.0, "sito", 1])
 
     def test_charts_and_report_accept_old_and_new_point_shapes(self):
         import charts as ch
@@ -263,7 +264,143 @@ class BuybackRecording(unittest.TestCase):
         agent = {"bars": bars, "spot": {"eur_g": 107.8}}
         self.assertEqual(len(ch.dealer_series(agent, t - 100, t + 100)), 2)
         md = "\n".join(rm.bars_section(agent))
-        self.assertIn("| Rivenditore | Prezzo | €/g | Sull'oro | Perdita imm. | Letto il |", md)
-        self.assertIn("7,7%", md)                                               # (2223,22 + 29,90 - 2080) / 2253,12 = 7,7%
-        self.assertIn("Perdita imm. = differenza", md)
-        self.assertIn("| Orovilla · LBMA | 2.429,37 € | 121,47 €/g | +12,7% | – |", md)
+        self.assertIn("| Rivenditore | Prezzo | Sped. | Riacq. netto | Perdita | Sull'oro | Letto il |", md)
+        self.assertIn("| StoneX · Argor | 2.223,22 € | 29,90 € | 2.080,00 € | 7,7% | +3,1% | 21/12 |", md)   # (2253,12 - 2080) / 2253,12
+        self.assertIn("| Orovilla · LBMA | 2.429,37 € | ? | – | – | +12,7% | 21/12 |", md)               # punto vecchio: nulla di noto
+
+
+class ShippingAndBuybackCosts(unittest.TestCase):
+    """Costo di spedizione all'acquisto e costo di rivendita: dai siti dei rivenditori o stimati."""
+    SELL_PAGE = ("<h2>10g Gold Bars</h2><p>Selling price 1.052,02 €</p><h2>20g Gold Bars</h2><p>Selling price 2.104,04 €</p>")
+    BUY_PAGE = '<meta property="product:price:amount" content="1226.03"><h1>Lingotto</h1>'
+    OROV_BUY = "<h1>Vendi</h1><p>Oro Puro 999,9 gr</p><p>107,41 €/gr</p>"
+    D = {"name": "Italpreziosi", "product": "10 g", "grams": 10, "url": "http://shop", "shipping_flat": 18.0,
+         "shipping_tiers": [[3000, 60.0]], "sell_cost": 60.0, "buyback_url": "http://sell",
+         "buyback_regex": r"\b10g Gold Bars\b\D{0,40}?([\d.]+,\d{2})\s*€", "buyback_discount_pct": 3.2}
+
+    def pages(self, url, timeout=25):
+        return Resp({"http://shop": self.BUY_PAGE, "http://sell": self.SELL_PAGE, "http://orov": self.OROV_BUY}[url])
+
+    def test_buyback_read_from_a_separate_page_and_resale_cost_added(self):
+        with mock.patch.object(ga, "http_get", side_effect=self.pages):
+            q = ga.fetch_quote(self.D, spot=108.68)
+        self.assertEqual((q.price, q.shipping, q.buyback, q.buyback_src), (1226.03, 18.0, 1052.02, "sito"))
+        self.assertEqual(q.net_buyback, 992.02)                                  # 1.052,02 - 60 di corriere di ritiro
+        self.assertAlmostEqual(q.loss_pct, (1244.03 - 992.02) / 1244.03 * 100)    # totale pagato = prezzo + spedizione
+
+    def test_per_gram_buyback(self):
+        d = {"name": "Orovilla", "product": "20 g", "grams": 20, "url": "http://shop", "buyback_url": "http://orov",
+             "buyback_per_gram_regex": r"Oro Puro 999,9 gr\s*([\d.]+,\d{2})\s*€\s*/\s*gr"}
+        with mock.patch.object(ga, "http_get", side_effect=self.pages):
+            q = ga.fetch_quote(d)
+        self.assertAlmostEqual(q.buyback, 107.41 * 20)
+        self.assertEqual(q.buyback_src, "sito")
+
+    def test_falls_back_to_estimate_when_the_buyback_page_breaks(self):
+        broken = lambda url, timeout=25: Resp(self.BUY_PAGE if url == "http://shop" else "<html>cambiata</html>")
+        with mock.patch.object(ga, "http_get", side_effect=broken):
+            q = ga.fetch_quote(self.D, spot=108.68)
+        self.assertEqual(q.error, "")                                            # il prezzo resta valido
+        self.assertEqual(q.buyback_src, "stima")
+        self.assertAlmostEqual(q.buyback, 108.68 * 10 * (1 - 0.032), places=2)
+
+    def test_no_estimate_without_spot_or_discount(self):
+        d = {k: v for k, v in self.D.items() if k not in ("buyback_regex", "buyback_url", "buyback_discount_pct")}
+        with mock.patch.object(ga, "http_get", side_effect=self.pages):
+            q = ga.fetch_quote(d, spot=None)
+        self.assertEqual((q.buyback, q.loss_pct, q.buyback_src), (None, None, ""))
+
+    def test_shipping_tiers(self):
+        d = {"shipping_flat": 18.0, "shipping_tiers": [[3000, 60.0]]}
+        self.assertEqual([ga.shipping_cost(d, p) for p in (1200, 2999.99, 3000, 5000)], [18.0, 18.0, 60.0, 60.0])
+        self.assertEqual(ga.shipping_cost({"shipping_flat": 29.9, "shipping_free_above": 5000}, 5000), 0.0)
+        self.assertEqual(ga.shipping_cost({"shipping_flat": 29.9, "shipping_free_above": 5000}, 4999), 29.9)
+
+    def test_one_request_per_page_within_a_run(self):
+        calls = []
+
+        def counting(url, timeout=25):
+            calls.append(url)
+            return self.pages(url)
+        cache = {}
+        with mock.patch.object(ga, "http_get", side_effect=counting):
+            ga.fetch_quote(self.D, 108.68, cache)
+            ga.fetch_quote({**self.D, "grams": 20, "buyback_regex": r"\b20g Gold Bars\b\D{0,40}?([\d.]+,\d{2})\s*€"}, 108.68, cache)
+        self.assertEqual(sorted(calls), ["http://sell", "http://shop"])          # la pagina di riacquisto letta una volta sola
+
+    def test_sell_cost_estimate_flag_is_carried_to_the_report_json(self):
+        q = ga.Quote("StoneX", "10 g", 10, price=1116.13, shipping=29.9, buyback=1057.19, buyback_src="sito",
+                     sell_cost=29.9, sell_cost_estimated=True)
+        rep = ga.page_report(datetime(2026, 12, 23, tzinfo=timezone.utc), 10.0, 108.0, "t", None, "t", "ASPETTA", [],
+                             [(q, 6.2)], [], [], {"signal": {"max_total_over_spot_pct": {"10": 5.5}}}, [],
+                             notes={"StoneX": "nota"})
+        j = rep["quotes"][0]
+        self.assertEqual((j["sell_cost"], j["sell_cost_estimated"], j["net_buyback"], j["buyback_src"]), (29.9, True, 1027.29, "sito"))
+        self.assertAlmostEqual(j["loss_pct"], (1146.03 - 1027.29) / 1146.03 * 100, places=2)
+        self.assertEqual(rep["dealer_notes"], {"StoneX": "nota"})
+
+
+class RealConfigAgainstRepresentativePages(unittest.TestCase):
+    """Guardia sulle espressioni di lettura scritte in config.toml (basta un errore di escape in TOML per romperle)."""
+    OROV_LIST = ("<h2>Lingotto in Oro puro LBMA da 10g</h2><p>Oro Puro 10 gr - Scopri il lingotto in oro puro LBMA da 10 g, "
+                 "realizzato secondo gli standard internazionali.</p><p>1.285,89€</p>"
+                 "<h2>Lingotto in Oro puro LBMA da 20g</h2><p>Oro Puro 20 gr - Scopri il lingotto da 20 grammi.</p><p>2.472,10€</p>")
+    OROV_SELL = "<h1>Vuoi vendere i tuoi lingotti oro?</h1><div>Lingotto in oro puro 24 carati</div><p>Oro Puro 999,9 gr</p><p>107,41 €/gr</p>"
+    ITAL_SELL = ("<nav>10g Gold Bars 20g Gold Bars 50g Gold Bars</nav><h2>10g Gold Bars</h2><p>Selling price 1.052,02 €</p>"
+                 "<h2>20g Gold Bars</h2><p>Selling price 2.104,04 €</p>")
+    STONEX = '<meta property="product:price:amount" content="1116.13"><h1>10 gr Lingotto</h1><div>Riacquisto 1.057,19 €</div>'
+
+    def read_all(self):
+        import tomllib
+        cfg = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+        calls = []
+
+        def pages(url, timeout=25):
+            calls.append(url)
+            if url == "https://www.orovilla.com/lingotti-oro-lbma.htm":
+                return Resp(self.OROV_LIST)
+            if url == "https://www.orovilla.com/compra/lingotti-oro.htm":
+                return Resp(self.OROV_SELL)
+            if url == "https://shop.italpreziosi.it/en/sell/sell-bars/sell-gold-bars/":
+                return Resp(self.ITAL_SELL)
+            if "italpreziosi" in url:
+                price = "2365.68" if "20g" in url else "1198.33"
+                return Resp(f'<meta property="product:price:amount" content="{price}">')
+            return Resp(self.STONEX)
+
+        cache = {}
+        with mock.patch.object(ga, "http_get", side_effect=pages):
+            quotes = [ga.fetch_quote(d, 108.0, cache) for d in cfg["dealers"] if d.get("enabled", True)]
+        return quotes, calls
+
+    def by(self, quotes, dealer, grams):
+        return next(q for q in quotes if q.dealer == dealer and q.grams == grams)
+
+    def test_italpreziosi(self):
+        quotes, _ = self.read_all()
+        q10, q20 = self.by(quotes, "Italpreziosi", 10), self.by(quotes, "Italpreziosi", 20)
+        self.assertEqual((q10.error, q10.price, q10.shipping, q10.buyback, q10.buyback_src, q10.sell_cost),
+                         ("", 1198.33, 18.0, 1052.02, "sito", 60.0))
+        self.assertEqual((q20.price, q20.buyback, q20.shipping), (2365.68, 2104.04, 18.0))
+        self.assertTrue(q10.shipping_known)
+
+    def test_orovilla(self):
+        quotes, _ = self.read_all()
+        q10, q20 = self.by(quotes, "Orovilla", 10), self.by(quotes, "Orovilla", 20)
+        self.assertEqual((q10.error, q10.price, q20.price), ("", 1285.89, 2472.10))
+        self.assertAlmostEqual(q10.buyback, 1074.10)
+        self.assertAlmostEqual(q20.buyback, 2148.20)
+        self.assertEqual((q10.buyback_src, q10.shipping_known, q10.sell_cost), ("sito", False, 0.0))
+
+    def test_stonex_return_shipping_is_flagged_as_an_estimate(self):
+        quotes, _ = self.read_all()
+        q = next(q for q in quotes if q.dealer == "StoneX" and q.grams == 10)
+        self.assertEqual((q.price, q.shipping, q.buyback, q.sell_cost, q.sell_cost_estimated),
+                         (1116.13, 29.9, 1057.19, 29.9, True))
+        self.assertAlmostEqual(q.loss_pct, (1146.03 - (1057.19 - 29.9)) / 1146.03 * 100)
+
+    def test_each_shared_page_is_requested_once(self):
+        _, calls = self.read_all()
+        for url in ("https://www.orovilla.com/lingotti-oro-lbma.htm", "https://www.orovilla.com/compra/lingotti-oro.htm",
+                    "https://shop.italpreziosi.it/en/sell/sell-bars/sell-gold-bars/"):
+            self.assertEqual(calls.count(url), 1, url)

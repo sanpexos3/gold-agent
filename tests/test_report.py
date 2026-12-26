@@ -51,7 +51,7 @@ class Render(unittest.TestCase):
         md = rm.render(PRICES, AGENT, NOW)
         for needle in ["## Agente: ASPETTA · 10 g", "- costo totale +7,5% sull'oro", "Ultimo segnale di acquisto: 2026-12-10",
                        "Oro 112,9 €/g", "24% sotto il massimo", "StoneX · 10 g Perth", "1.213,60 €", "+7,5%",
-                       "(spedizione da verificare) (non disponibile)", "Non letti: Intercoins 10 g (x).",
+                       "| 2 | Italpreziosi · 10 g (non disponibile) | 1.244,45 € | ? |", "Non letti: Intercoins 10 g (x).",
                        "## Oro contro ETC", "| Periodo | LBMA | iShares |", "Scarto rispetto all'oro",
                        "### Ultimi 15 giorni", "Serie non lette: Amundi", "Non è una previsione"]:
             self.assertIn(needle, md)
@@ -170,5 +170,43 @@ class RealRunFixes(unittest.TestCase):
         self.assertNotIn("Minore perdita", md)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class CostColumns(unittest.TestCase):
+    """Spedizione, riacquisto netto dei costi di rivendita, stime e note dei rivenditori."""
+    Q = [{"dealer": "Italpreziosi", "product": "10 g", "price": 1198.33, "shipping": 18.0, "shipping_known": True, "total": 1216.33,
+          "over_pct": 12.7, "buyback": 1052.02, "net_buyback": 992.02, "sell_cost": 60.0, "sell_cost_estimated": False,
+          "buyback_src": "sito", "loss_pct": 18.4, "available": True},
+         {"dealer": "Orovilla", "product": "10 g", "price": 1263.12, "shipping": 0.0, "shipping_known": False, "total": 1263.12,
+          "over_pct": 17.1, "buyback": 1054.18, "net_buyback": 1054.18, "sell_cost": 0.0, "sell_cost_estimated": False,
+          "buyback_src": "stima", "loss_pct": 16.5, "available": True}]
+
+    def md(self):
+        agent = {**AGENT, "quotes": self.Q, "dealer_notes": {"Italpreziosi": "ritiro con corriere 60 €", "Orovilla": "solo di persona a Milano"}}
+        return rm.render(PRICES, agent, NOW)
+
+    def test_offers_table_shows_shipping_net_buyback_and_marks_estimates(self):
+        md = self.md()
+        self.assertIn("| # | Rivenditore | Totale | Sped. | Riacq. netto | Perdita | Sull'oro |", md)
+        self.assertIn("| 1 | Italpreziosi · 10 g | 1.216,33 € | 18,00 € | 992,02 € | 18,4% | +12,7% |", md)
+        self.assertIn("| 2 | Orovilla · 10 g | 1.263,12 € | ? | ~1.054,18 € | ~16,5% | +17,1% |", md)
+
+    def test_legend_and_dealer_notes(self):
+        md = self.md()
+        self.assertIn("~ = stima: il sito non pubblica il riacquisto. ? = spedizione non verificata", md)
+        self.assertIn("- **Italpreziosi**: ritiro con corriere 60 €", md)
+        self.assertIn("- **Orovilla**: solo di persona a Milano", md)
+
+    def test_lowest_loss_line_flags_estimates(self):
+        md = self.md()
+        self.assertIn("Minore perdita tra acquisto e rivendita: Orovilla · 10 g, ~16,5% (stima).", md)
+
+    def test_no_notes_block_without_notes(self):
+        md = rm.render(PRICES, {**AGENT, "quotes": self.Q}, NOW)
+        self.assertNotIn("Costi di spedizione e rivendita", md)
+
+    def test_bars_table_uses_extended_points(self):
+        t = int(datetime(2026, 12, 23, 10, tzinfo=timezone.utc).timestamp())
+        bars = [{"dealer": "Italpreziosi", "grams": 20, "product": "20 g", "points": [[t, 2365.68, 108.0, 18.0, 2104.04, 60.0, "sito", 1]]},
+                {"dealer": "Orovilla", "grams": 20, "product": "20 g", "points": [[t, 2429.37, 108.0, 0.0, 2148.2, 0.0, "stima", 0]]}]
+        md = "\n".join(rm.bars_section({"bars": bars, "spot": {"eur_g": 108.0}}))
+        self.assertIn("| Italpreziosi · 20 g | 2.365,68 € | 18,00 € | 2.044,04 € | 14,2% | +9,5% | 23/12 |", md)
+        self.assertIn("| Orovilla · 20 g | 2.429,37 € | ? | ~2.148,20 € | ~11,6% | +12,5% | 23/12 |", md)
