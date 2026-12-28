@@ -1,1 +1,1 @@
-{"generated": "2026-12-28T08:11:49Z", "ok": true, "errors": ["Amundi Physical Gold (FR0013416716): simbolo in euro non trovato: scrivilo in config.toml"], "notes": ["LBMA: HTTPError: 403 Client Error: Forbidden for url: https://prices.lbma.org.uk/json/gold_pm.json"]}
+{"generated": "2026-12-28T17:17:44Z", "ok": true, "errors": [], "notes": ["LBMA: HTTPError: 403 Client Error: Forbidden for url: https://prices.lbma.org.uk/json/gold_pm.json"]}

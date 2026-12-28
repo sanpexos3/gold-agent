@@ -1,4 +1,4 @@
-# Oro · aggiornato il 28/12/2026 alle 08:12
+# Oro · aggiornato il 28/12/2026 alle 17:18
 
 > Non è una previsione né un consiglio finanziario. Controlla sempre prezzo, spedizione e riacquisto sul sito.
 
@@ -13,17 +13,17 @@
 
 Ultimo segnale di acquisto: nessuno finora.
 
-Oro 108,2 €/g · 26% sotto il massimo a 52 settimane · -1,9% rispetto alla media a 20 giorni · percentile 4°
+Oro 108,1 €/g · 26% sotto il massimo a 52 settimane · -2,0% rispetto alla media a 20 giorni · percentile 4°
 
 ## Migliori offerte · lingotto da 10 g
 
 | # | Rivenditore | Totale | Sped. | Riacq. netto | Perdita | Sull'oro |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | StoneX · 10 g Argor-Heraeus | 1.151,27 € | 29,90 € | 999,43 € | 13,2% | +6,4% |
-| 2 | StoneX · 10 g Valcambi Green Gold | 1.159,42 € | 29,90 € | 1.031,94 € | 11,0% | +7,1% |
-| 3 | Italpreziosi · 10 g | 1.222,58 € | 18,00 € | 990,10 € | 19,0% | +13,0% |
-| 4 | Orovilla · 10 g LBMA (Chimet) | 1.269,83 € | ? | 1.059,50 € | 16,6% | +17,3% |
-| 5 | StoneX · 10 g Royal Mint Britannia (non disponibile) | 1.156,77 € | 29,90 € | – | – | – |
+| 1 | StoneX · 10 g Argor-Heraeus | 1.149,70 € | 29,90 € | 997,92 € | 13,2% | +6,4% |
+| 2 | StoneX · 10 g Valcambi Green Gold | 1.157,88 € | 29,90 € | 1.030,38 € | 11,0% | +7,1% |
+| 3 | Italpreziosi · 10 g | 1.220,63 € | 18,00 € | 988,53 € | 19,0% | +12,9% |
+| 4 | Orovilla · 10 g LBMA (Chimet) | 1.267,63 € | ? | 1.057,50 € | 16,6% | +17,3% |
+| 5 | StoneX · 10 g Royal Mint Britannia (non disponibile) | 1.155,20 € | 29,90 € | – | – | – |
 
 Perdita = totale pagato (spedizione inclusa) meno riacquisto al netto dei costi di rivendita, in % del totale. ~ = stima: il sito non pubblica il riacquisto. ? = spedizione non verificata, non inclusa nel totale.
 
@@ -43,19 +43,19 @@ Prezzi di listino (spedizione esclusa) registrati dall'agente. I prezzi passati 
 
 | Rivenditore | Prezzo | Sped. | Riacq. netto | Perdita | Sull'oro | Letto il |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| StoneX · 10 g Argor-Heraeus | 1.121,37 € | 29,90 € | 999,43 € | 13,2% | +3,6% | 28/12 |
-| Italpreziosi · 10 g | 1.204,58 € | 18,00 € | 990,10 € | 19,0% | +11,3% | 28/12 |
-| Orovilla · 10 g LBMA (Chimet) | 1.269,83 € | ? | 1.059,50 € | 16,6% | +17,3% | 28/12 |
+| StoneX · 10 g Argor-Heraeus | 1.119,80 € | 29,90 € | 997,92 € | 13,2% | +3,6% | 28/12 |
+| Italpreziosi · 10 g | 1.202,63 € | 18,00 € | 988,53 € | 19,0% | +11,3% | 28/12 |
+| Orovilla · 10 g LBMA (Chimet) | 1.267,63 € | ? | 1.057,50 € | 16,6% | +17,3% | 28/12 |
 
 Perdita, ~ e ? come nella tabella delle offerte: vedi la legenda sopra.
 
-Orovilla contro Italpreziosi: 1.269,83 € contro 1.204,58 €, differenza +65,25 € (+5,4%).
+Orovilla contro Italpreziosi: 1.267,63 € contro 1.202,63 €, differenza +65,00 € (+5,4%).
 
 Ultimi giorni registrati (Oro = valore dell'oro contenuto, a prezzo spot):
 
 | Data | Italpreziosi | Orovilla | StoneX | Oro |
 | --- | ---: | ---: | ---: | ---: |
-| 2026-12-28 | 1.204,58 € | 1.269,83 € | 1.121,37 € | 1.082,34 € |
+| 2026-12-28 | 1.202,63 € | 1.267,63 € | 1.119,80 € | 1.080,98 € |
 | 2026-12-26 | 1.214,69 € | 1.278,30 € | 1.148,92 € | 1.093,34 € |
 | 2026-12-25 | 1.214,69 € | 1.278,30 € | 1.148,92 € | 1.093,34 € |
 | 2026-12-24 | 1.212,65 € | 1.277,09 € | 1.147,96 € | 1.092,29 € |
@@ -67,19 +67,19 @@ Ultimi giorni registrati (Oro = valore dell'oro contenuto, a prezzo spot):
 
 | Rivenditore | Prezzo | Sped. | Riacq. netto | Perdita | Sull'oro | Letto il |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| StoneX · 20 g Argor-Heraeus | 2.231,73 € | 29,90 € | 2.093,77 € | 7,4% | +3,1% | 28/12 |
-| Italpreziosi · 20 g | 2.376,60 € | 18,00 € | 2.040,20 € | 14,8% | +9,8% | 28/12 |
-| Orovilla · 20 g LBMA (Chimet) | 2.440,27 € | ? | 2.119,00 € | 13,2% | +12,7% | 28/12 |
+| StoneX · 20 g Argor-Heraeus | 2.228,59 € | 29,90 € | 2.090,66 € | 7,4% | +3,1% | 28/12 |
+| Italpreziosi · 20 g | 2.372,98 € | 18,00 € | 2.037,06 € | 14,8% | +9,8% | 28/12 |
+| Orovilla · 20 g LBMA (Chimet) | 2.435,91 € | ? | 2.115,00 € | 13,2% | +12,7% | 28/12 |
 
 Perdita, ~ e ? come nella tabella delle offerte: vedi la legenda sopra.
 
-Orovilla contro Italpreziosi: 2.440,27 € contro 2.376,60 €, differenza +63,67 € (+2,7%).
+Orovilla contro Italpreziosi: 2.435,91 € contro 2.372,98 €, differenza +62,93 € (+2,7%).
 
 Ultimi giorni registrati (Oro = valore dell'oro contenuto, a prezzo spot):
 
 | Data | Italpreziosi | Orovilla | StoneX | Oro |
 | --- | ---: | ---: | ---: | ---: |
-| 2026-12-28 | 2.376,60 € | 2.440,27 € | 2.231,73 € | 2.164,68 € |
+| 2026-12-28 | 2.372,98 € | 2.435,91 € | 2.228,59 € | 2.161,96 € |
 | 2026-12-26 | 2.396,55 € | 2.457,06 € | 2.286,84 € | 2.186,68 € |
 | 2026-12-25 | 2.396,55 € | 2.457,06 € | 2.286,84 € | 2.186,68 € |
 | 2026-12-24 | 2.392,52 € | 2.454,66 € | 2.284,95 € | 2.184,58 € |
@@ -91,25 +91,25 @@ Ultimi giorni registrati (Oro = valore dell'oro contenuto, a prezzo spot):
 
 Variazione nel periodo, calcolata nell'intervallo comune alle serie. Oro = future sull'oro in euro (Yahoo Finance).
 
-| Periodo | Oro | iShares | Invesco | Xetra-Gold |
-| --- | ---: | ---: | ---: | ---: |
-| 1 mese | +1,9% | +1,4% | +1,3% | +1,3% |
-| 3 mesi | -7,7% | -7,4% | -7,3% | -7,3% |
-| 1 anno | -8,4% | -9,0% | -9,0% | -8,9% |
-| 5 anni | +111,5% | +110,1% | +108,9% | +110,2% |
-| 10 anni | +210,4% | +204,8% | +201,4% | +206,6% |
+| Periodo | Oro | iShares | Invesco | Xetra-Gold | Amundi |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 giorno | -0,2% | -0,2% | -0,5% | -0,2% | -0,1% |
+| 1 mese | +1,8% | +1,2% | +1,4% | +1,2% | +1,4% |
+| 3 mesi | -8,1% | -7,4% | -7,3% | -7,4% | -7,3% |
+| 1 anno | -8,5% | -9,1% | -9,0% | -9,0% | -8,9% |
+| 5 anni (dal 03/2023) | +85,8% | +82,1% | +82,5% | +83,0% | +82,4% |
 
-Dati disponibili: Oro dal 12/2016, iShares dal 12/2016, Invesco dal 12/2016, Xetra-Gold dal 12/2016. Se un periodo mostra «dal mm/aaaa», la serie più giovane limita il confronto.
+Dati disponibili: Oro dal 12/2016, iShares dal 07/2021, Invesco dal 12/2016, Xetra-Gold dal 12/2016, Amundi dal 03/2023. Se un periodo mostra «dal mm/aaaa», la serie più giovane limita il confronto.
 
 Scarto rispetto all'oro, in punti percentuali:
 
-| Periodo | iShares | Invesco | Xetra-Gold |
-| --- | ---: | ---: | ---: |
-| 1 mese | -0,6 | -0,6 | -0,6 |
-| 3 mesi | +0,4 | +0,4 | +0,4 |
-| 1 anno | -0,6 | -0,7 | -0,5 |
-| 5 anni | -1,4 | -2,7 | -1,3 |
-| 10 anni | -5,7 | -9,0 | -3,8 |
+| Periodo | iShares | Invesco | Xetra-Gold | Amundi |
+| --- | ---: | ---: | ---: | ---: |
+| 1 giorno | +0,0 | -0,3 | -0,0 | +0,0 |
+| 1 mese | -0,6 | -0,4 | -0,6 | -0,4 |
+| 3 mesi | +0,7 | +0,8 | +0,7 | +0,8 |
+| 1 anno | -0,6 | -0,5 | -0,5 | -0,4 |
+| 5 anni (dal 03/2023) | -3,6 | -3,3 | -2,8 | -3,4 |
 
 Attenzione: l'oro qui è future sull'oro in euro (Yahoo Finance), non il fixing LBMA. Su periodi brevi lo scarto dipende da orari di chiusura e cambio di contratto, non dai costi dell'ETC (il TER è circa 0,1% l'anno): contano solo gli scarti su più anni.
 
@@ -117,25 +117,23 @@ Attenzione: l'oro qui è future sull'oro in euro (Yahoo Finance), non il fixing 
 
 Oro in €/g: future sull'oro in euro (Yahoo Finance). ETC: chiusura in euro.
 
-| Data | Oro €/g | iShares | Invesco | Xetra-Gold |
-| --- | ---: | ---: | ---: | ---: |
-| 28/12/2026 | 108,62 | – | – | – |
-| 24/12/2026 | 109,83 | 65,99 | – | – |
-| 23/12/2026 | 108,70 | 65,15 | 323,22 | 108,11 |
-| 22/12/2026 | 108,32 | 65,16 | 323,44 | 108,15 |
-| 21/12/2026 | 109,45 | – | 347,98 | – |
-| 18/12/2026 | 110,20 | – | – | – |
-| 17/12/2026 | 112,51 | 66,58 | 330,20 | 110,40 |
-| 16/12/2026 | 108,73 | 65,69 | 325,72 | 108,88 |
-| 15/12/2026 | 111,87 | 66,61 | 330,64 | 110,54 |
-| 14/12/2026 | 109,99 | 66,15 | 328,04 | 109,68 |
-| 11/12/2026 | 111,84 | 66,75 | 331,00 | 110,63 |
-| 10/12/2026 | 110,57 | 67,13 | 332,78 | 111,26 |
-| 09/12/2026 | 112,49 | 67,51 | 334,92 | 111,98 |
-| 08/12/2026 | 112,29 | 67,35 | 334,00 | 111,73 |
-| 07/12/2026 | 112,45 | 67,07 | 332,56 | 111,21 |
-
-Serie non lette: Amundi Physical Gold (FR0013416716): simbolo in euro non trovato: scrivilo in config.toml.
+| Data | Oro €/g | iShares | Invesco | Xetra-Gold | Amundi |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 28/12/2026 | 108,57 | 65,14 | 323,27 | 108,02 | 133,13 |
+| 24/12/2026 | 109,83 | – | – | – | – |
+| 23/12/2026 | 108,70 | 65,19 | 323,17 | 108,11 | 133,13 |
+| 22/12/2026 | 108,32 | 65,23 | 323,37 | 108,15 | 133,09 |
+| 21/12/2026 | 109,45 | 65,71 | 325,85 | 108,96 | 134,22 |
+| 18/12/2026 | 110,20 | – | – | – | – |
+| 17/12/2026 | 112,51 | 66,58 | 330,34 | 110,40 | 135,97 |
+| 16/12/2026 | 108,73 | 65,68 | 325,67 | 108,88 | 134,12 |
+| 15/12/2026 | 111,87 | 66,66 | 330,60 | 110,54 | 136,06 |
+| 14/12/2026 | 109,99 | 66,15 | 328,11 | 109,68 | 135,12 |
+| 11/12/2026 | 111,84 | 66,72 | 330,98 | 110,63 | 136,33 |
+| 10/12/2026 | 110,57 | 67,11 | 333,02 | 111,26 | 137,13 |
+| 09/12/2026 | 112,49 | 67,54 | 334,77 | 111,98 | 137,89 |
+| 08/12/2026 | 112,29 | 67,35 | 334,00 | 111,73 | 137,66 |
+| 07/12/2026 | 112,45 | 67,06 | 332,65 | 111,21 | 136,97 |
 
 ---
 Fonti: oro = future sull'oro in euro (Yahoo Finance); ETC = Yahoo Finance (quotazioni ritardate); prezzi dei rivenditori letti dall'agente. Generato da GitHub Actions.
